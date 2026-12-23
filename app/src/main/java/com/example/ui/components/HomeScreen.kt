@@ -93,6 +93,8 @@ fun HomeScreen(
     onOpenTerminal: () -> Unit = {},
     onOpenSelfReport: () -> Unit = {},
     onOpenHealth: () -> Unit = {},
+    onOpenCapabilities: () -> Unit = {},
+    onOpenThoughts: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -167,7 +169,7 @@ fun HomeScreen(
                             )
                         }
                         Text(
-                            text = "v1.0.0",
+                            text = "v1.2.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = GlyphDim,
                         )
@@ -233,6 +235,21 @@ fun HomeScreen(
                     label = "HEALTH",
                     onClick = onOpenHealth,
                     modifier = Modifier.weight(1f).testTag("home_open_health"),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickActionTile(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "CAPABILITIES",
+                    onClick = onOpenCapabilities,
+                    modifier = Modifier.weight(1f).testTag("home_open_capabilities"),
+                )
+                QuickActionTile(
+                    icon = Icons.Outlined.Description,
+                    label = "THOUGHTS",
+                    onClick = onOpenThoughts,
+                    modifier = Modifier.weight(1f).testTag("home_open_thoughts"),
                 )
             }
         }

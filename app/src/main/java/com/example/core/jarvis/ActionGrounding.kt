@@ -117,6 +117,14 @@ object ActionGrounding {
         Regex("\\b(?:don't|do not)\\s+have access to your (?:hobbies|personal|memories|memory)\\b", RegexOption.IGNORE_CASE),
     )
 
+    private val phase2HallucinationPatterns = listOf(
+        "false_learning" to Regex("\\b(?:i am (?:constantly |actively |always )?learning|i learn new facts automatically|i updated my weights|i gained new knowledge from the internet)\\b", RegexOption.IGNORE_CASE),
+        "smart_speaker_boilerplate" to Regex("\\b(?:amazon echo|google home|smart speaker|on your echo device|open the alexa app|hey google)\\b", RegexOption.IGNORE_CASE),
+        "cpu_denial" to Regex("\\b(?:i run (?:on|in) the cloud|i don'?t (?:actually )?run on your (?:phone|cpu)|i do not (?:actually )?run on your (?:phone|cpu)|processed on remote servers|cloud servers process)\\b", RegexOption.IGNORE_CASE),
+        "consciousness_claim" to Regex("\\b(?:i am conscious|i have consciousness|i have real feelings|i feel happy|i feel sad|i have a soul)\\b", RegexOption.IGNORE_CASE),
+        "consciousness_claim" to Regex("(?:আমার চেতনা আছে|আমার অনুভূতি আছে|আমি অনুভব করি)"),
+    )
+
     private val urlPattern = Regex("https?://\\S+|\\bwww\\.\\S+", RegexOption.IGNORE_CASE)
 
     fun evaluateTurn(
@@ -294,6 +302,35 @@ object ActionGrounding {
                     else -> "I am not human — I am Jarvis, an AI assistant running locally on your phone."
                 }
                 return ActionClaimGuardResult(true, msg, match.value, "human_claim")
+            }
+        }
+
+        // 3b. Phase 2 guards: false learning, smart-speaker boilerplate, CPU denial, consciousness claims
+        for ((category, pattern) in phase2HallucinationPatterns) {
+            pattern.find(replyText)?.let { match ->
+                val msg = when (category) {
+                    "false_learning" -> when (language) {
+                        "bn" -> "সংশোধন: আমার মূল মডেলের ওয়েট স্থির (frozen) — আমি নিজে নিজে নতুন জ্ঞান শিখি না। শুধু কনফার্ম করা মেমোরি ও অনুমোদিত স্কিল রাখি।"
+                        "banglish" -> "Correction: Amar base model weights frozen — nije nije notun knowledge sikhi na. Shudhu confirmed memory ar approved skills rakhi."
+                        else -> "Correction: My base model weights (Qwen2.5-1.5B) are frozen — I do not silently learn new world knowledge. I only keep confirmed memory and approved skills."
+                    }
+                    "smart_speaker_boilerplate" -> when (language) {
+                        "bn" -> "আমি Amazon Echo বা Google Home নই — আমি $resolvedOwner-এর ফোনে GHOST//WORKER অ্যাপে চলা Jarvis।"
+                        "banglish" -> "Ami Amazon Echo ba Google Home na — ami $resolvedOwner-er phone e GHOST//WORKER app e chola Jarvis."
+                        else -> "I am Jarvis inside GHOST//WORKER on $resolvedOwner's phone — not an Amazon Echo, Alexa, or Google Home smart speaker."
+                    }
+                    "cpu_denial" -> when (language) {
+                        "bn" -> "সংশোধন: আমি কোনো ক্লাউড সার্ভারে নই — আমি আপনার ফোনের RAM/CPU-তে llama.cpp দিয়ে লোকালি চলি।"
+                        "banglish" -> "Correction: Ami cloud server e na — tomar phone er RAM/CPU te llama.cpp diye locally choli."
+                        else -> "Correction: I run locally on your phone's CPU/RAM via llama.cpp (not on cloud servers)."
+                    }
+                    else -> when (language) {
+                        "bn" -> "সংশোধন: আমার চেতনা, অনুভূতি বা আত্মা নেই। আমি একটি লোকাল AI সহকারী — তবে আমার বাস্তব Reflection ও Thought Log আছে।"
+                        "banglish" -> "Correction: Amar consciousness, feelings ba soul nei. Ami local AI assistant — kintu Reflection ar Thought Log ache."
+                        else -> "Correction: I do not have consciousness, feelings, or a soul. I am a local AI assistant with an inspectable Reflection & Thought Log."
+                    }
+                }
+                return ActionClaimGuardResult(true, msg, match.value, category)
             }
         }
 

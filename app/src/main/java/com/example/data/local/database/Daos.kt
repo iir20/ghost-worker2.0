@@ -296,6 +296,12 @@ interface SkillDao {
 
     @Update
     suspend fun updateProposal(proposal: SkillProposalEntity)
+
+    @Query("UPDATE jarvis_skills SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query("DELETE FROM jarvis_skills WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
 
 @Dao
@@ -401,4 +407,40 @@ interface SkillsPackDao {
 
     @Insert
     suspend fun insertClipboard(item: ClipboardItemEntity): Long
+}
+
+@Dao
+interface ThoughtLogDao {
+    @Query("SELECT * FROM thought_logs ORDER BY timestamp DESC LIMIT 100")
+    fun observeRecent(): Flow<List<ThoughtLogEntity>>
+
+    @Query("SELECT * FROM thought_logs ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecent(limit: Int = 20): List<ThoughtLogEntity>
+
+    @Insert
+    suspend fun insert(entry: ThoughtLogEntity): Long
+
+    @Query("DELETE FROM thought_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM thought_logs")
+    suspend fun clearAll()
+}
+
+@Dao
+interface StandingGoalDao {
+    @Query("SELECT * FROM standing_goals ORDER BY active DESC, createdAt DESC")
+    fun observeAll(): Flow<List<StandingGoalEntity>>
+
+    @Query("SELECT * FROM standing_goals ORDER BY active DESC, createdAt DESC")
+    suspend fun getAll(): List<StandingGoalEntity>
+
+    @Insert
+    suspend fun insert(goal: StandingGoalEntity): Long
+
+    @Update
+    suspend fun update(goal: StandingGoalEntity)
+
+    @Query("DELETE FROM standing_goals WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

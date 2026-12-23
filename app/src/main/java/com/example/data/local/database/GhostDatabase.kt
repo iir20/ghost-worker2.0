@@ -33,8 +33,10 @@ import org.json.JSONObject
         ExpenseEntity::class,
         HabitEntity::class,
         ClipboardItemEntity::class,
+        ThoughtLogEntity::class,
+        StandingGoalEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class GhostDatabase : RoomDatabase() {
@@ -53,6 +55,8 @@ abstract class GhostDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun searchDao(): SearchDao
     abstract fun skillsPackDao(): SkillsPackDao
+    abstract fun thoughtLogDao(): ThoughtLogDao
+    abstract fun standingGoalDao(): StandingGoalDao
 
     suspend fun exportBackupJson(): String {
         val root = JSONObject()
@@ -414,6 +418,38 @@ abstract class GhostDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE jarvis_skills ADD COLUMN lastUsedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE jarvis_skills ADD COLUMN successCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE jarvis_skills ADD COLUMN failureCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS thought_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        goal TEXT NOT NULL,
+                        mode TEXT NOT NULL,
+                        stepsText TEXT NOT NULL,
+                        toolChosen TEXT NOT NULL,
+                        risk TEXT NOT NULL,
+                        confidence TEXT NOT NULL,
+                        result TEXT NOT NULL,
+                        lesson TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS standing_goals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        progressNote TEXT NOT NULL,
+                        receiptCount INTEGER NOT NULL,
+                        active INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )"""
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: GhostDatabase? = null
 
@@ -424,7 +460,7 @@ abstract class GhostDatabase : RoomDatabase() {
                     GhostDatabase::class.java,
                     "ghost_worker_memory.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

@@ -61,6 +61,25 @@ object CapabilityRegistry {
     fun matchIdentityOrCreator(
         rawInput: String,
         ownerName: String? = null,
+        deviceLabel: String = IdentityCore.DEFAULT_DEVICE,
+        appVersion: String = "1.1.0",
+        onlineModeEnabled: Boolean = false,
+        skillCount: Int = SkillEngine.starterSkills().size,
+    ): CapabilityAnswer? {
+        return IdentityCore.matchIdentityOrSelfQuery(
+            rawInput = rawInput,
+            ownerName = ownerName,
+            deviceLabel = deviceLabel,
+            appVersion = appVersion,
+            onlineModeEnabled = onlineModeEnabled,
+            skillCount = skillCount,
+        )
+    }
+
+    @Suppress("unused")
+    private fun legacyIdentityUnused(
+        rawInput: String,
+        ownerName: String? = null,
     ): CapabilityAnswer? {
         val text = rawInput.trim()
         if (text.isBlank()) return null

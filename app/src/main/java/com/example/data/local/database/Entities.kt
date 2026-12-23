@@ -201,6 +201,9 @@ data class SkillEntity(
     val lastTestPassed: Boolean? = null,
     val lastTestSummary: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
+    val lastUsedAt: Long = 0L,
+    val successCount: Int = 0,
+    val failureCount: Int = 0,
 )
 
 @Entity(
@@ -331,5 +334,29 @@ data class HabitEntity(
 data class ClipboardItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val content: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "thought_logs")
+data class ThoughtLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goal: String,
+    val mode: String, // "FAST" or "DEEP_THINK"
+    val stepsText: String,
+    val toolChosen: String,
+    val risk: String,
+    val confidence: String, // "HIGH", "MEDIUM", "LOW"
+    val result: String,
+    val lesson: String,
+    val timestamp: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "standing_goals")
+data class StandingGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val progressNote: String = "0 verified receipts yet",
+    val receiptCount: Int = 0,
+    val active: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
 )

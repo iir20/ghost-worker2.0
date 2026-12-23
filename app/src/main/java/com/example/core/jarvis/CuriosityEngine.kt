@@ -201,6 +201,10 @@ object CuriosityEngine {
             Triple("food", JarvisMemoryCategory.PREFERENCE, listOf(
                 Regex("(?:my\\s+(?:fav(?:ourite|orite)?|fev)\\s+(?:food|drink)\\s+is)\\s+(.+?)[.!]?$", RegexOption.IGNORE_CASE),
             )),
+            Triple("likes", JarvisMemoryCategory.PREFERENCE, listOf(
+                Regex("(?:ami\\s+)(.+?)\\s+(?:bhalobashi|valobashi|pochondo kori)[.!]?$", RegexOption.IGNORE_CASE),
+                Regex("(?:আমি\\s+)(.+?)\\s+(?:ভালোবাসি|ভালবাসি|পছন্দ করি)[।.!]?$", RegexOption.IGNORE_CASE),
+            )),
         )
 
         for ((key, cat, regexList) in patterns) {

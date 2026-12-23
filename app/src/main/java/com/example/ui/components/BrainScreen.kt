@@ -84,13 +84,13 @@ import com.example.ui.theme.SignalRedDim
 import com.example.ui.theme.SurfacePanel
 
 private val QUICK_COMMANDS = listOf(
-    "hi",
-    "ki khobor?",
-    "Battery status",
+    "Battery",
     "Torch on",
     "Daily brief",
-    "Find all duplicate images.",
-    "What do you remember about me?",
+    "Web search",
+    "Ask me questions",
+    "Storage x-ray",
+    "Think deeply: organize my downloads",
     "Help",
 )
 
@@ -138,6 +138,10 @@ fun BrainScreen(
     onOpenUrl: (String) -> Unit = {},
     onSaveWebResult: (title: String, url: String, snippet: String) -> Unit = { _, _, _ -> },
     onRefreshWebSearch: (query: String) -> Unit = {},
+    memoryCount: Int = 0,
+    onlineSearchEnabled: Boolean = false,
+    largeFont: Boolean = false,
+    onToggleLargeFont: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
@@ -145,9 +149,25 @@ fun BrainScreen(
     var showMicRationale by remember { mutableStateOf(false) }
     var micAskedOnce by remember { mutableStateOf(false) }
     var actedPlanIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var sttDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     val isGenerating = modelState.status == ModelRuntimeStatus.GENERATING || streamingMessage != null
+    val detectedInputLang by remember(input) {
+        derivedStateOf {
+            if (input.isBlank()) null
+            else when (com.example.core.jarvis.DeterministicRouter.detectLanguage(input)) {
+                "bn" -> "বাংলা"
+                "banglish" -> "Banglish"
+                else -> "EN"
+            }
+        }
+    }
+    LaunchedEffect(sttPartialText, sttListening) {
+        if (sttPartialText.isNotBlank()) sttDraft = sttPartialText
+    }
+    val lastUserIndex = remember(commands) { commands.indexOfLast { it.role == "USER" } }
+    val lastAssistantIndex = remember(commands) { commands.indexOfLast { it.role != "USER" } }
     val ctxUsedTokens by remember(commands) {
         derivedStateOf {
             commands
@@ -193,6 +213,39 @@ fun BrainScreen(
                     },
                 )
             }
+        }
+        // Always-visible compact Context, Memory, Online, Language & Font-Size Status Bar (Phase 1)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SurfacePanel)
+                .border(1.dp, HairlineBorder)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SignalBadge(
+                text = "CTX ~$ctxUsedTokens/${modelState.contextLength}T",
+                color = if (ctxUsedTokens > modelState.contextLength * 0.8f) SignalAmber else SignalCyan,
+                backgroundColor = OledBlack,
+            )
+            SignalBadge(text = "MEM $memoryCount", color = SignalGreen, backgroundColor = OledBlack)
+            SignalBadge(
+                text = if (onlineSearchEnabled) "ONLINE ON" else "OFFLINE",
+                color = if (onlineSearchEnabled) SignalAmber else GlyphDim,
+                backgroundColor = OledBlack,
+            )
+            detectedInputLang?.let { l ->
+                SignalBadge(text = "LANG: $l", color = SignalCyan, backgroundColor = OledBlack)
+            }
+            GhostChipButton(
+                label = if (largeFont) "A-" else "A+",
+                selected = largeFont,
+                accentColor = SignalCyan,
+                onClick = onToggleLargeFont,
+                modifier = Modifier.testTag("brain_font_toggle"),
+            )
         }
         LazyColumn(
             state = listState,
@@ -435,6 +488,10 @@ fun BrainScreen(
                         "IDENTITY" -> SignalCyan
                         "CURIOSITY" -> SignalCyan
                         "ONLINE_SEARCH" -> SignalAmber
+                        "GAP_ANALYSIS" -> SignalAmber
+                        "ADD_SKILL" -> SignalCyan
+                        "INTROSPECTION" -> SignalCyan
+                        "DEEP_THINK" -> SignalCyan
                         "ACTION_PLAN" -> SignalAmber
                         "RECEIPT" -> SignalGreen
                         "CLARIFY" -> SignalAmber
@@ -517,11 +574,62 @@ fun BrainScreen(
                                 }
                                 Spacer(Modifier.height(4.dp))
                             }
+                            val msgStyle = when {
+                                isUser && largeFont -> MaterialTheme.typography.bodyLarge
+                                isUser -> MaterialTheme.typography.bodyMedium
+                                largeFont -> MaterialTheme.typography.bodyMedium
+                                else -> MaterialTheme.typography.bodySmall
+                            }
                             Text(
                                 text = msg.body,
-                                style = if (isUser) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                                style = msgStyle,
                                 color = if (isUser) GlyphWhite else GlyphGrey,
+                                softWrap = true,
                             )
+                            if (!isUser && routeChip == "CHAT" && modelState.lastTtftMs >= 0L && idx == lastAssistantIndex) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "TTFT ${modelState.lastTtftMs}ms · ${"%.1f".format(modelState.lastTokensPerSec)} tok/s",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GlyphDim,
+                                )
+                            }
+                            // Phase 1 quick message actions: Copy / Retry / Regenerate / Wrong-route / Edit last
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                GhostChipButton(
+                                    label = "COPY",
+                                    selected = false,
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("jarvis_msg", msg.body))
+                                    },
+                                )
+                                if (isUser && idx == lastUserIndex) {
+                                    GhostChipButton(
+                                        label = "EDIT",
+                                        selected = false,
+                                        onClick = { input = msg.body },
+                                        modifier = Modifier.testTag("brain_edit_last"),
+                                    )
+                                }
+                                if (!isUser && prevUserPrompt.isNotBlank()) {
+                                    GhostChipButton(
+                                        label = if (idx == lastAssistantIndex) "REGENERATE" else "RETRY",
+                                        selected = false,
+                                        onClick = { onSubmitCommand(prevUserPrompt) },
+                                        modifier = Modifier.testTag("brain_retry_${msg.id}"),
+                                    )
+                                    GhostChipButton(
+                                        label = "WRONG ROUTE",
+                                        selected = false,
+                                        onClick = { wrongRouteTarget = prevUserPrompt to msg },
+                                    )
+                                }
+                            }
                             msg.sourceCitation?.takeIf { it.isNotBlank() }?.let { src ->
                                 Spacer(Modifier.height(4.dp))
                                 Text("SOURCE: $src", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
@@ -858,28 +966,64 @@ fun BrainScreen(
                 )
             }
         }
-        if (sttListening) {
-            Row(
+        if (sttListening || sttDraft.isNotBlank()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SurfacePanel)
-                    .border(1.dp, SignalRed)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .border(1.dp, if (sttListening) SignalRed else SignalCyan)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = if (sttPartialText.isNotBlank()) "LISTENING: $sttPartialText" else "LISTENING (ON-DEVICE STT)...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GlyphWhite,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.size(8.dp))
-                GhostChipButton(
-                    label = "STOP MIC",
-                    selected = true,
-                    onClick = onStopListening,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (sttListening) "LISTENING (ON-DEVICE STT)..." else "TRANSCRIPT PREVIEW (edit before send):",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (sttListening) SignalRed else SignalCyan,
+                    )
+                    if (sttListening) {
+                        GhostChipButton(label = "STOP MIC", selected = true, onClick = onStopListening)
+                    }
+                }
+                if (!sttListening && sttDraft.isNotBlank()) {
+                    OutlinedTextField(
+                        value = sttDraft,
+                        onValueChange = { sttDraft = it },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GhostChipButton(
+                            label = "SEND",
+                            selected = true,
+                            accentColor = SignalGreen,
+                            onClick = {
+                                onSubmitCommand(sttDraft.trim())
+                                sttDraft = ""
+                            },
+                        )
+                        GhostChipButton(
+                            label = "TO INPUT",
+                            selected = false,
+                            onClick = {
+                                input = sttDraft.trim()
+                                sttDraft = ""
+                            },
+                        )
+                        GhostChipButton(
+                            label = "DISCARD",
+                            selected = false,
+                            onClick = { sttDraft = "" },
+                        )
+                    }
+                } else if (sttPartialText.isNotBlank()) {
+                    Text(sttPartialText, style = MaterialTheme.typography.bodySmall, color = GlyphWhite)
+                }
             }
         }
 

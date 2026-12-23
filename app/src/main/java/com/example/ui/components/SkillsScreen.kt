@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,11 +63,16 @@ fun SkillsScreen(
     onRollbackSkill: (SkillEntity) -> Unit,
     onApproveProposal: (SkillProposalEntity) -> Unit,
     onRejectProposal: (SkillProposalEntity) -> Unit,
+    onToggleSkillEnabled: (SkillEntity, Boolean) -> Unit = { _, _ -> },
+    onDeleteSkill: (SkillEntity) -> Unit = {},
+    onCreateSkillProposal: (name: String, triggers: String, tool: String, guardian: String, tests: String) -> Unit = { _, _, _, _, _ -> },
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
     var tab by remember { mutableStateOf("SKILLS") }
     var editTarget by remember { mutableStateOf<SkillEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<SkillEntity?>(null) }
+    var showAddSkill by remember { mutableStateOf(false) }
 
     val pendingCount = proposals.count { it.status == "PENDING" }
 
@@ -101,6 +107,7 @@ fun SkillsScreen(
         ) {
             GhostChipButton(label = "SKILLS (${skills.size})", selected = tab == "SKILLS", onClick = { tab = "SKILLS" })
             GhostChipButton(label = "PROPOSALS (${proposals.size})", selected = tab == "PROPOSALS", onClick = { tab = "PROPOSALS" })
+            GhostChipButton(label = "+ ADD SKILL", selected = true, accentColor = SignalCyan, onClick = { showAddSkill = true }, modifier = Modifier.testTag("skill_add_btn"))
         }
 
         LazyColumn(
@@ -162,11 +169,30 @@ fun SkillsScreen(
                             Spacer(Modifier.height(4.dp))
                             Text("Last test: $it", style = MaterialTheme.typography.labelSmall, color = SignalCyan)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GhostActionButton(label = "RUN TEST", onClick = { onTestSkill(skill) }, modifier = Modifier.weight(1f).testTag("skill_test_${skill.slug}"))
-                            GhostActionButton(label = "DRAFT EDIT", onClick = { editTarget = skill }, primary = true, modifier = Modifier.weight(1f))
-                            GhostActionButton(label = "ROLLBACK", onClick = { onRollbackSkill(skill) }, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.height(4.dp))
+                        val usedLabel = if (skill.lastUsedAt > 0L) Formatters.shortTime(skill.lastUsedAt) else "never"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Used: $usedLabel · ok=${skill.successCount} fail=${skill.failureCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GlyphDim,
+                            )
+                            Switch(
+                                checked = skill.enabled,
+                                onCheckedChange = { onToggleSkillEnabled(skill, it) },
+                                modifier = Modifier.testTag("skill_toggle_${skill.slug}"),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GhostActionButton(label = "TEST", onClick = { onTestSkill(skill) }, modifier = Modifier.weight(1f).testTag("skill_test_${skill.slug}"))
+                            GhostActionButton(label = "EDIT", onClick = { editTarget = skill }, primary = true, modifier = Modifier.weight(1f))
+                            GhostActionButton(label = "UNDO", onClick = { onRollbackSkill(skill) }, modifier = Modifier.weight(1f))
+                            GhostActionButton(label = "DEL", destructive = true, onClick = { deleteTarget = skill }, modifier = Modifier.weight(1f).testTag("skill_del_${skill.slug}"))
                         }
                     }
                 }
@@ -265,6 +291,63 @@ fun SkillsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editTarget = null }) { Text("CANCEL", color = GlyphGrey) }
+            },
+        )
+    }
+
+    deleteTarget?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = SurfaceVoid,
+            title = { Text("DELETE SKILL?", style = MaterialTheme.typography.headlineSmall, color = SignalRed) },
+            text = { Text("Remove '${skill.name}' (v${skill.version}) from the skill registry?", style = MaterialTheme.typography.bodySmall, color = GlyphGrey) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteSkill(skill)
+                    deleteTarget = null
+                }) { Text("DELETE", color = SignalRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("CANCEL", color = GlyphGrey) }
+            },
+        )
+    }
+
+    if (showAddSkill) {
+        var sName by remember { mutableStateOf("") }
+        var sTriggers by remember { mutableStateOf("") }
+        var sTool by remember { mutableStateOf("expense_tracker") }
+        var sGuardian by remember { mutableStateOf("L2") }
+        var sTests by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddSkill = false },
+            containerColor = SurfaceVoid,
+            title = { Text("ADD SKILL BUILDER (LANE A/B)", style = MaterialTheme.typography.headlineSmall, color = GlyphWhite) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "If the tool is missing, Jarvis honestly flags 'tool lagbe' and drafts a proposal. Consciousness requests are rejected honestly with a Reflection skill offer.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlyphDim,
+                    )
+                    OutlinedTextField(value = sName, onValueChange = { sName = it }, label = { Text("Skill name (e.g. Expense Summary)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sTriggers, onValueChange = { sTriggers = it }, label = { Text("Trigger phrases EN/BN/Banglish") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sTool, onValueChange = { sTool = it }, label = { Text("Tool needed (e.g. expense_tracker)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sGuardian, onValueChange = { sGuardian = it }, label = { Text("Guardian level (L0-L4)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sTests, onValueChange = { sTests = it }, label = { Text("Test phrase / assertion") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (sName.isNotBlank()) {
+                        onCreateSkillProposal(sName.trim(), sTriggers.trim(), sTool.trim(), sGuardian.trim().ifBlank { "L2" }, sTests.trim())
+                        showAddSkill = false
+                        tab = "PROPOSALS"
+                    }
+                }) { Text("DRAFT PROPOSAL", color = SignalCyan) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSkill = false }) { Text("CANCEL", color = GlyphGrey) }
             },
         )
     }

@@ -69,7 +69,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.storage.AllFilesAccessHelper
 import com.example.ui.components.ActivityScreen
+import com.example.core.jarvis.CapabilityUpdatesEngine
 import com.example.ui.components.BrainScreen
+import com.example.ui.components.CapabilityUpdatesScreen
 import com.example.ui.components.DocumentViewerSheet
 import com.example.ui.components.FilesScreen
 import com.example.ui.components.HealthScreen
@@ -81,6 +83,7 @@ import com.example.ui.components.SelfReportScreen
 import com.example.ui.components.SettingsScreen
 import com.example.ui.components.SkillsScreen
 import com.example.ui.components.TerminalScreen
+import com.example.ui.components.ThoughtReflectionScreen
 import com.example.ui.components.WorkflowsScreen
 import com.example.ui.theme.GlyphDim
 import com.example.ui.theme.GlyphGrey
@@ -148,6 +151,11 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
     val webSearchResults by viewModel.webSearchResults.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val searchKeyStatus by viewModel.searchKeyStatus.collectAsStateWithLifecycle()
+    val thoughtLogs by viewModel.thoughtLogs.collectAsStateWithLifecycle()
+    val standingGoals by viewModel.standingGoals.collectAsStateWithLifecycle()
+    val capabilityHealthReport by viewModel.capabilityHealthReport.collectAsStateWithLifecycle()
+    val selfState by viewModel.selfState.collectAsStateWithLifecycle()
+    val nightReport by viewModel.nightReport.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -191,6 +199,14 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
 
     val importBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importBackup(uri)
+    }
+
+    val exportCapPackPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportCapabilityPack(uri)
+    }
+
+    val importCapPackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importCapabilityPack(uri)
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -270,6 +286,11 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                 onRollbackSkill = { viewModel.rollbackSkill(it) },
                 onApproveProposal = { viewModel.approveSkillProposal(it) },
                 onRejectProposal = { viewModel.rejectSkillProposal(it) },
+                onToggleSkillEnabled = { s, en -> viewModel.toggleSkillEnabled(s, en) },
+                onDeleteSkill = { viewModel.deleteSkill(it) },
+                onCreateSkillProposal = { name, triggers, tool, guardian, tests ->
+                    viewModel.createCustomSkillProposal(name, triggers, tool, guardian, tests)
+                },
                 onClose = { viewModel.closeJarvisOverlay() },
             )
             return
@@ -312,6 +333,50 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                     viewModel.closeJarvisOverlay()
                     viewModel.openModelSetup()
                 },
+                onClose = { viewModel.closeJarvisOverlay() },
+            )
+            return
+        }
+        JarvisOverlay.CAPABILITIES -> {
+            val disabledKeys = userPrefs.disabledOptionalCapsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val caps = capabilityHealthReport?.capabilities ?: CapabilityUpdatesEngine.baseRegistry(
+                onlineModeEnabled = userPrefs.onlineSearchEnabled,
+                hasStorageAccess = folders.isNotEmpty() || allFilesAccessGranted,
+                hasMicPermission = true,
+                disabledOptionalKeys = disabledKeys,
+            )
+            CapabilityUpdatesScreen(
+                capabilities = caps,
+                healthReport = capabilityHealthReport,
+                showNewBuildCard = CapabilityUpdatesEngine.shouldShowUpdateCard(userPrefs.lastSeenRegistryVersion),
+                onlineSearchEnabled = userPrefs.onlineSearchEnabled,
+                disabledOptionalKeys = disabledKeys,
+                onDismissNewBuildCard = { viewModel.dismissNewCapabilitiesCard() },
+                onRunHealthCheck = { viewModel.runCapabilityHealthCheck() },
+                onToggleOptionalCap = { key, enabled -> viewModel.toggleOptionalCap(key, enabled) },
+                onProposeCapability = { req ->
+                    viewModel.createCustomSkillProposal(req.take(32), req, "missing_tool", "L3", "contains:Guardian")
+                    viewModel.openJarvisOverlay(JarvisOverlay.SKILLS)
+                },
+                onExportPack = { exportCapPackPicker.launch("ghostworker_cap_pack.json") },
+                onImportPack = { importCapPackPicker.launch(arrayOf("application/json", "*/*")) },
+                onClose = { viewModel.closeJarvisOverlay() },
+            )
+            return
+        }
+        JarvisOverlay.THOUGHTS -> {
+            ThoughtReflectionScreen(
+                selfState = selfState,
+                thoughtLogs = thoughtLogs,
+                standingGoals = standingGoals,
+                nightConsolidationEnabled = userPrefs.nightConsolidationEnabled,
+                nightReport = nightReport,
+                onToggleNightConsolidation = { viewModel.toggleNightConsolidation(it) },
+                onRunNightConsolidationNow = { viewModel.runNightConsolidationNow() },
+                onAddStandingGoal = { viewModel.addStandingGoal(it) },
+                onDeleteStandingGoal = { viewModel.deleteStandingGoal(it) },
+                onDeleteThought = { viewModel.deleteThought(it) },
+                onClearAllThoughts = { viewModel.clearAllThoughts() },
                 onClose = { viewModel.closeJarvisOverlay() },
             )
             return
@@ -433,6 +498,8 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                                     onOpenTerminal = { viewModel.openJarvisOverlay(JarvisOverlay.TERMINAL) },
                                     onOpenSelfReport = { viewModel.openJarvisOverlay(JarvisOverlay.SELF_REPORT) },
                                     onOpenHealth = { viewModel.openJarvisOverlay(JarvisOverlay.HEALTH) },
+                                    onOpenCapabilities = { viewModel.openJarvisOverlay(JarvisOverlay.CAPABILITIES) },
+                                    onOpenThoughts = { viewModel.openJarvisOverlay(JarvisOverlay.THOUGHTS) },
                                 )
 
                                 GhostTab.FILES -> FilesScreen(
@@ -510,6 +577,10 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                                     onOpenUrl = { viewModel.openBrowserUrl(it) },
                                     onSaveWebResult = { t, u, s -> viewModel.saveWebResultToMemory(t, u, s) },
                                     onRefreshWebSearch = { viewModel.refreshOnlineSearch(it) },
+                                    memoryCount = jarvisMemories.size,
+                                    onlineSearchEnabled = userPrefs.onlineSearchEnabled,
+                                    largeFont = userPrefs.chatLargeFont,
+                                    onToggleLargeFont = { viewModel.toggleChatLargeFont() },
                                 )
 
                                 GhostTab.WORKFLOWS -> WorkflowsScreen(

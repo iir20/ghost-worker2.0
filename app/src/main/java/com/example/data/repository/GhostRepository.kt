@@ -41,18 +41,22 @@ import com.example.data.local.database.SearchHistoryEntity
 import com.example.data.local.database.SelfReportEntity
 import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
+import com.example.data.local.database.StandingGoalEntity
 import com.example.data.local.database.TerminalLogEntity
+import com.example.data.local.database.ThoughtLogEntity
 import com.example.data.local.database.WorkflowEntity
 import com.example.data.local.database.WorkflowRunEntity
 import com.example.core.jarvis.ActionGrounding
 import com.example.core.jarvis.ActionTaskState
 import com.example.core.jarvis.CapabilityRegistry
+import com.example.core.jarvis.CapabilityUpdatesEngine
 import com.example.core.jarvis.ChatPromptBuilder
 import com.example.core.jarvis.ChatRouteType
 import com.example.core.jarvis.ChatRouter
 import com.example.core.jarvis.CuriosityEngine
 import com.example.core.jarvis.DeterministicRouter
 import com.example.core.jarvis.GhostReflectionWorker
+import com.example.core.jarvis.IdentityCore
 import com.example.core.jarvis.JarvisCoordinator
 import com.example.core.jarvis.MusicLanguage
 import com.example.core.jarvis.MusicLanguageClassifier
@@ -61,8 +65,12 @@ import com.example.core.jarvis.PendingActionMachine
 import com.example.core.jarvis.PendingActionState
 import com.example.core.jarvis.PendingFollowUpIntent
 import com.example.core.jarvis.PendingPlanItem
+import com.example.core.jarvis.SelfStateSnapshot
+import com.example.core.jarvis.SkillEngine
 import com.example.core.jarvis.SpeechTextSanitizer
+import com.example.core.jarvis.ThinkingSystem
 import com.example.core.jarvis.TtsVoiceInfo
+import com.example.domain.model.JarvisToolRegistry
 import com.example.domain.model.DailyBrief
 import com.example.domain.model.FileCategory
 import com.example.domain.model.HealthSnapshot
@@ -168,6 +176,8 @@ class GhostRepository(
     val notes: Flow<List<MemoryNoteEntity>> = noteDao.observeAll()
     val commands: Flow<List<CommandMessageEntity>> = commandDao.observeAll()
     val userPrefs: Flow<GhostUserPrefs> = preferences.prefsFlow
+    val thoughtLogs: Flow<List<ThoughtLogEntity>> = database.thoughtLogDao().observeRecent()
+    val standingGoals: Flow<List<StandingGoalEntity>> = database.standingGoalDao().observeAll()
     val modelState: StateFlow<ModelRuntimeState> = llmProvider.state
 
     val jarvis: JarvisCoordinator = JarvisCoordinator(context, database, preferences)
@@ -1021,6 +1031,181 @@ class GhostRepository(
                     return@withContext
                 }
 
+                ChatRouteType.GAP_ANALYSIS -> {
+                    val gap = IdentityCore.buildGapAnalysis(text, prefs.onlineSearchEnabled)
+                    val body = if (gap != null) {
+                        buildString {
+                            appendLine("${gap.requestedFeature} — ${gap.status}")
+                            appendLine(gap.summary)
+                            appendLine("Missing: ${gap.missingItems.joinToString("; ")}")
+                            appendLine("Path: ${gap.lane} · Risk: ${gap.risk}")
+                            append("Test phrases: ${gap.testPhrases.joinToString(" | ")}")
+                        }
+                    } else {
+                        "I cannot do that yet. Open Capability Registry to create a proposal."
+                    }
+                    commandDao.insert(
+                        CommandMessageEntity(
+                            role = "GAP_ANALYSIS",
+                            title = "GAP ANALYSIS // MISSING TOOL",
+                            body = body,
+                            toolsUsed = "cap_actions:open_capabilities|Create capability proposal,open_skills|Open Skills",
+                            permissionLevel = PermissionLevel.L0_READ.code,
+                            truthLabel = TruthLabel.VERIFIED.code,
+                            engineLabel = "IDENTITY CORE",
+                            sourceCitation = "IdentityCore.buildGapAnalysis",
+                        )
+                    )
+                    jarvis.voice.speak(gap?.summary ?: body, muted, decision.language)
+                    return@withContext
+                }
+
+                ChatRouteType.ADD_SKILL -> {
+                    val req = decision.plannerCommand.orEmpty().ifBlank { text }
+                    val lowerReq = req.lowercase()
+                    if (lowerReq.contains("conscious") || lowerReq.contains("feeling") || lowerReq.contains("soul") || lowerReq.contains("chetona")) {
+                        val body = "I cannot add consciousness, feelings, or sentience — that is not real in software. Instead, I can draft a real 'Reflection / Self-Report' Lane A skill to inspect logs, failures, and improvements."
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "ADD_SKILL",
+                                title = "SKILL BUILDER // HONEST LIMIT",
+                                body = body,
+                                toolsUsed = "cap_actions:action_propose_skill|Propose Reflection Skill,open_thoughts|Open Thoughts Log",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "SKILL ENGINE",
+                                sourceCitation = "IdentityCore (no fake sentience)",
+                            )
+                        )
+                        return@withContext
+                    }
+                    val matchingTool = JarvisToolRegistry.tools.firstOrNull {
+                        lowerReq.contains(it.name.replace('_', ' ')) || lowerReq.contains(it.name.split('_').first())
+                    }
+                    val lane = if (matchingTool != null) "LANE_A" else "LANE_B"
+                    val toolNote = if (matchingTool != null) {
+                        "Matched existing tool: '${matchingTool.name}' (${matchingTool.permissionLevel.code}). Ready to draft Lane A skill proposal!"
+                    } else {
+                        "Tool lagbe (missing tool): no existing tool matches '$req'. Needs a Lane B tool proposal + CI build + install."
+                    }
+                    val slug = "skill_" + lowerReq.replace(Regex("[^a-z0-9]+"), "_").trim('_').take(20).ifBlank { "custom" }
+                    val proposal = createCustomSkillProposal(
+                        name = req.replaceFirstChar { it.uppercase() }.take(36),
+                        triggers = req,
+                        tool = matchingTool?.name ?: "missing_tool_$slug",
+                        guardian = matchingTool?.permissionLevel?.code ?: "L3",
+                        tests = "contains:Guardian",
+                    )
+                    val body = buildString {
+                        appendLine("Drafted $lane proposal: '${proposal.title}'")
+                        appendLine(toolNote)
+                        appendLine("Status: PENDING owner approval inside Skills (nothing applied silently).")
+                        append("Rollback: built-in version undo.")
+                    }
+                    commandDao.insert(
+                        CommandMessageEntity(
+                            role = "ADD_SKILL",
+                            title = "SKILL BUILDER // $lane DRAFT",
+                            body = body,
+                            toolsUsed = "cap_actions:open_skills|Review & Approve in Skills",
+                            permissionLevel = PermissionLevel.L2_PROPOSE.code,
+                            truthLabel = TruthLabel.VERIFIED.code,
+                            engineLabel = "SKILL ENGINE",
+                            sourceCitation = "proposal=${proposal.targetSlug}",
+                        )
+                    )
+                    return@withContext
+                }
+
+                ChatRouteType.INTROSPECTION -> {
+                    val state = buildSelfStateSnapshot(prefs)
+                    val recentThoughts = database.thoughtLogDao().getRecent(5)
+                    val body = when (decision.reason) {
+                        "INTROSPECTION_CONSCIOUSNESS" -> ThinkingSystem.formatConsciousnessAnswer(decision.language, state, recentThoughts.size)
+                        "INTROSPECTION_THOUGHTS" -> if (recentThoughts.isEmpty()) {
+                            "My Thought Log is currently empty. Try 'think deeply: organize my downloads' to record a real structured plan."
+                        } else {
+                            "Latest real Thought Log entries (${recentThoughts.size}):\n" +
+                                recentThoughts.joinToString("\n") { "• [${it.mode}/${it.confidence}] ${it.goal.take(45)} → ${it.result.take(45)}" }
+                        }
+                        "INTROSPECTION_DECISION" -> {
+                            val latest = recentThoughts.firstOrNull()
+                            if (latest == null) "No Deep Think decision recorded yet."
+                            else "Latest decision:\n• Goal: ${latest.goal}\n• Tool: ${latest.toolChosen}\n• Risk: ${latest.risk}\n• Result: ${latest.result}\n• Lesson: ${latest.lesson}"
+                        }
+                        else -> {
+                            val bat = jarvis.device.readBattery()
+                            ThinkingSystem.formatNightConsolidationReport(
+                                enabled = prefs.nightConsolidationEnabled,
+                                isCharging = bat.isCharging,
+                                memoryCount = database.jarvisMemoryDao().getAll().size,
+                                duplicateMemories = 0,
+                                thoughtCount = recentThoughts.size,
+                                proposalCount = database.skillDao().getAllProposals().count { it.status == "PENDING" },
+                                batteryPercent = bat.percent,
+                            )
+                        }
+                    }
+                    commandDao.insert(
+                        CommandMessageEntity(
+                            role = "INTROSPECTION",
+                            title = "REFLECTION // HONEST STATE",
+                            body = body,
+                            toolsUsed = "cap_actions:open_thoughts|Open Thoughts & State,action_propose_skill|Propose Reflection Skill",
+                            permissionLevel = PermissionLevel.L0_READ.code,
+                            truthLabel = TruthLabel.VERIFIED.code,
+                            engineLabel = "REFLECTION LOG",
+                            sourceCitation = "Room thought_logs (${recentThoughts.size} entries)",
+                        )
+                    )
+                    return@withContext
+                }
+
+                ChatRouteType.DEEP_THINK -> {
+                    val goal = decision.plannerCommand.orEmpty().ifBlank { text }
+                    val memCount = database.jarvisMemoryDao().getAll().size
+                    val bat = jarvis.device.readBattery()
+                    val plan = ThinkingSystem.buildDeepThinkPlan(
+                        goal = goal,
+                        knownMemoriesCount = memCount,
+                        onlineModeEnabled = prefs.onlineSearchEnabled,
+                        batteryPercent = bat.percent,
+                        batteryTempC = bat.temperatureC,
+                        availableRamBytes = hardware.availableRamBytes,
+                    )
+                    val stepsStr = plan.steps.joinToString("\n") { "${it.index}. [${it.stage}] ${it.detail}" }
+                    database.thoughtLogDao().insert(
+                        ThoughtLogEntity(
+                            goal = goal,
+                            mode = "DEEP_THINK",
+                            stepsText = stepsStr,
+                            toolChosen = plan.options.firstOrNull()?.commandHint ?: "guard",
+                            risk = if (plan.pausedByGuard) "THERMAL/BATTERY GUARD" else "Approval-gated",
+                            confidence = plan.confidence.level.label,
+                            result = plan.chosenSummary,
+                            lesson = plan.lessonHint,
+                        )
+                    )
+                    val optText = if (plan.options.isEmpty()) "" else {
+                        "\n\nOptions:\n" + plan.options.joinToString("\n") { "• ${it.title}: ${it.tradeOff}" }
+                    }
+                    val body = "${plan.guardReason ?: "DEEP THINK PLAN (8 structured steps):"}\n$stepsStr$optText\n\nConfidence: ${plan.confidence.level.label} — ${plan.confidence.reason}"
+                    val actionBtns = plan.options.take(2).joinToString(",") { "open_thoughts|View Decision Log" }
+                    commandDao.insert(
+                        CommandMessageEntity(
+                            role = "DEEP_THINK",
+                            title = if (plan.pausedByGuard) "DEEP THINK // PAUSED" else "DEEP THINK // PLAN",
+                            body = body,
+                            toolsUsed = if (actionBtns.isNotBlank()) "cap_actions:open_thoughts|Open Decision Log,open_files|Open Files" else "deep_think",
+                            permissionLevel = PermissionLevel.L1_ANALYZE.code,
+                            truthLabel = TruthLabel.VERIFIED.code,
+                            engineLabel = "THINKING SYSTEM",
+                            sourceCitation = "Saved to Room thought_logs",
+                        )
+                    )
+                    return@withContext
+                }
+
                 ChatRouteType.CLARIFY -> {
                     val clarify = decision.clarifyPrompt
                         ?: "Could you clarify what you'd like me to do — search files, run a report, or chat?"
@@ -1100,6 +1285,44 @@ class GhostRepository(
                 }
 
                 ChatRouteType.DETERMINISTIC -> {
+                    if (decision.reason == "review_history") {
+                        val recent = commandDao.getRecent(12).reversed()
+                        val body = if (recent.isEmpty()) {
+                            "No stored messages found in local history yet."
+                        } else {
+                            "Real stored conversation history (last ${recent.size} message(s)):\n" +
+                                recent.joinToString("\n") { "• [${it.role}] ${it.body.take(70)}" }
+                        }
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "DETERMINISTIC",
+                                title = "HISTORY // VERIFIED REVIEW",
+                                body = body,
+                                toolsUsed = "review_history",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "ROOM HISTORY",
+                                sourceCitation = "command_messages (${recent.size} shown)",
+                            )
+                        )
+                        return@withContext
+                    }
+                    if (decision.reason == "scan_photo") {
+                        val body = "Text-only Qwen2.5-1.5B cannot scan images yet. Adding local OCR/vision requires a Lane B module (ML Kit or mmproj vision weights) + Android Photo Picker (zero broad storage permissions)."
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "GAP_ANALYSIS",
+                                title = "SCAN PHOTO // NOT BUNDLED",
+                                body = body,
+                                toolsUsed = "cap_actions:open_capabilities|Open Capability Registry",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.DONT_KNOW.code,
+                                engineLabel = "IDENTITY CORE",
+                                sourceCitation = "No vision/OCR model bundled",
+                            )
+                        )
+                        return@withContext
+                    }
                     val detMsg = decision.deterministicRoute?.let { route ->
                         jarvis.tryDeterministicCommand(
                             rawCommand = text,
@@ -3182,6 +3405,150 @@ class GhostRepository(
             Result.success(count)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSkillEnabled(skillId: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        database.skillDao().setEnabled(skillId, enabled)
+    }
+
+    suspend fun deleteSkill(skillId: Long) = withContext(Dispatchers.IO) {
+        database.skillDao().deleteById(skillId)
+    }
+
+    suspend fun createCustomSkillProposal(
+        name: String,
+        triggers: String,
+        tool: String,
+        guardian: String,
+        tests: String,
+    ): SkillProposalEntity = withContext(Dispatchers.IO) {
+        val slug = "custom_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(22).ifBlank { "skill" }
+        val toolExists = tool in JarvisToolRegistry.toolNames
+        val lane = if (toolExists) "LANE_A" else "LANE_B"
+        val script = buildString {
+            appendLine("# Skill: $name ($slug)")
+            appendLine("Triggers: ${triggers.ifBlank { name }}")
+            appendLine("Tool: $tool (${if (toolExists) "available" else "MISSING - tool lagbe"})")
+            appendLine("Guardian: $guardian (require owner approval for mutations)")
+            if (tests.isNotBlank()) appendLine("Test hint: $tests")
+        }.trim()
+        val testJson = """[{"type":"contains","value":"Guardian"},{"type":"non_empty","value":""}]"""
+        val res = SkillEngine.runTests(script, testJson)
+        val proposal = SkillProposalEntity(
+            lane = lane,
+            targetSlug = slug,
+            title = if (toolExists) "Add skill: $name" else "Tool needed for: $name",
+            reason = if (toolExists) "Owner requested skill using existing tool '$tool'." else "Tool lagbe: '$tool' does not exist in JarvisToolRegistry yet.",
+            diffText = SkillEngine.generateUnifiedDiff("", script, "skills/$slug/script.txt"),
+            proposedScript = script,
+            proposedTestJson = testJson,
+            expectedBenefit = "Repeatable approval-gated skill with version rollback.",
+            testPassed = res.passed,
+            testOutput = res.details,
+            status = "PENDING",
+            signatureHash = SkillEngine.signatureHash(slug, script),
+        )
+        val id = database.skillDao().insertProposal(proposal)
+        proposal.copy(id = id)
+    }
+
+    suspend fun buildSelfStateSnapshot(prefs: GhostUserPrefs): SelfStateSnapshot = withContext(Dispatchers.IO) {
+        val hw = getHardwareSnapshot()
+        val memKeys = database.jarvisMemoryDao().getAll().map { it.memoryKey }.toSet()
+        val skipped = prefs.skippedCuriosityCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val unknownCount = CuriosityEngine.allQuestions.count { it.memoryKey !in memKeys && it.memoryKey !in skipped }
+        val ramFreeGb = hw.availableRamBytes / (1024.0 * 1024.0 * 1024.0)
+        val ramTotGb = hw.totalRamBytes / (1024.0 * 1024.0 * 1024.0)
+        val disabledSet = prefs.disabledOptionalCapsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val hc = CapabilityUpdatesEngine.runHealthCheck(
+            onlineModeEnabled = prefs.onlineSearchEnabled,
+            hasStorageAccess = folderDao.getAll().isNotEmpty() || _allFilesAccessGranted.value,
+            hasMicPermission = true,
+            registeredToolNames = JarvisToolRegistry.toolNames,
+            disabledOptionalKeys = disabledSet,
+        )
+        val latestThought = database.thoughtLogDao().getRecent(1).firstOrNull()
+        val bat = jarvis.device.readBattery()
+        SelfStateSnapshot(
+            energyLabel = if (bat.percent >= 0) "${bat.percent}%${if (bat.isCharging) " (charging)" else ""}" else "unknown",
+            loadLabel = "${"%.1f".format(ramFreeGb)}/${"%.1f".format(ramTotGb)} GB RAM free · ${hw.coreCount} cores",
+            confidenceLabel = latestThought?.confidence ?: "no recent decision",
+            curiosityCount = unknownCount,
+            healthLabel = "${hc.workingCount} OK / ${hc.brokenCount} broken",
+        )
+    }
+
+    suspend fun deleteThought(id: Long) = withContext(Dispatchers.IO) {
+        database.thoughtLogDao().deleteById(id)
+    }
+
+    suspend fun clearAllThoughts() = withContext(Dispatchers.IO) {
+        database.thoughtLogDao().clearAll()
+    }
+
+    suspend fun addStandingGoal(title: String) = withContext(Dispatchers.IO) {
+        database.standingGoalDao().insert(StandingGoalEntity(title = title))
+    }
+
+    suspend fun deleteStandingGoal(id: Long) = withContext(Dispatchers.IO) {
+        database.standingGoalDao().deleteById(id)
+    }
+
+    suspend fun setChatLargeFont(large: Boolean) = preferences.setChatLargeFont(large)
+
+    suspend fun setLastSeenRegistryVersion(v: Int) = preferences.setLastSeenRegistryVersion(v)
+
+    suspend fun setNightConsolidationEnabled(enabled: Boolean) = preferences.setNightConsolidationEnabled(enabled)
+
+    suspend fun setOptionalCapEnabled(key: String, enabled: Boolean) {
+        preferences.setOptionalCapEnabled(key, enabled)
+        if (key == "online_search" && !enabled) {
+            preferences.setOnlineSearchConfig(enabled = false)
+        }
+    }
+
+    suspend fun exportCapabilityPackToUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val prefs = preferences.prefsFlow.first()
+            val disabled = prefs.disabledOptionalCapsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val caps = CapabilityUpdatesEngine.baseRegistry(
+                onlineModeEnabled = prefs.onlineSearchEnabled,
+                hasStorageAccess = folderDao.getAll().isNotEmpty() || _allFilesAccessGranted.value,
+                hasMicPermission = true,
+                disabledOptionalKeys = disabled,
+            )
+            val skillsArr = org.json.JSONArray()
+            database.skillDao().getAll().forEach { s ->
+                skillsArr.put(org.json.JSONObject().apply {
+                    put("slug", s.slug)
+                    put("name", s.name)
+                    put("version", s.version)
+                    put("enabled", s.enabled)
+                })
+            }
+            val memsArr = org.json.JSONArray()
+            database.jarvisMemoryDao().getAll().forEach { m ->
+                memsArr.put(org.json.JSONObject().apply {
+                    put("category", m.category)
+                    put("key", m.memoryKey)
+                    put("value", m.value)
+                })
+            }
+            val pack = CapabilityUpdatesEngine.exportPackJson(caps, skillsArr.toString(), memsArr.toString())
+            context.contentResolver.openOutputStream(uri)?.use { it.write(pack.json.toByteArray(Charsets.UTF_8)) }
+                ?: error("Cannot open output file.")
+            pack.sha256.take(12)
+        }
+    }
+
+    suspend fun importCapabilityPackFromUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: error("Cannot read pack file.")
+            val payload = CapabilityUpdatesEngine.verifyAndParsePack(raw).getOrThrow()
+            val count = payload.optJSONArray("capabilities")?.length() ?: 0
+            "Verified SHA-256 pack ($count capability entries)."
         }
     }
 

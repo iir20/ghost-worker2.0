@@ -48,6 +48,21 @@ GHOST//WORKER is a local-first intelligence agent. All AI inference runs strictl
 
 ---
 
+## Multi-Phase Upgrade Status (v1.2.0 — 23 Dec 2026)
+
+| Phase | Scope | Status | On-Device |
+| :--- | :--- | :--- | :--- |
+| **Phase 0 — Identity Core** | Single-source `IdentityCore`, EN/BN/Banglish self/runtime/CPU/APK answers, Gap Analysis cards | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 1 — Chat Interface** | Context/memory/online/lang/`A+` bar, TTFT/tok/s readout, Copy/Retry/Regenerate/Edit/Wrong-Route chips, editable STT transcript preview | `BUILT` | `NOT VERIFIED` |
+| **Phase 2 — Hallucination Reduction** | `false_learning`, `smart_speaker_boilerplate`, `cpu_denial`, `consciousness_claim` guards; `review_history`, `scan_photo`, `write about myself`, `who is X` routing | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 3 — Curiosity Improvement** | 12 topics, skips known keys, EN + Banglish fact auto-save (`ami ... bhalobashi`), profile summary, daily brief preference | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 4 — Self-Improvement / Skills** | Lane A/B builder dialog, `"tool lagbe"` missing-tool honesty, consciousness skill refusal, enable/disable/delete/stats UI | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 5 — Capability Updates System** | Versioned registry, health check removing broken caps, once-only new-build card, optional toggles, SHA-256 JSON pack export/import | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 6 — Consciousness + Thoughts** | Honest non-sentience, inspectable/deletable `ThoughtLogEntity`, `SelfStateSnapshot` (NOT feelings), `StandingGoalEntity`, night consolidation (off by default) | `UNIT TESTED` | `NOT VERIFIED` |
+| **Phase 6B — Thinking System** | `FAST` vs `DEEP THINK` 8-step planner, options + trade-offs, confidence scoring, thermal (`>=42°C`) & battery (`<=15%`) guard using live battery telemetry | `UNIT TESTED` | `NOT VERIFIED` |
+
+---
+
 ## Model Setup
 1. Download official GGUF: **Qwen2.5-1.5B-Instruct-Q4_K_M.gguf** from Hugging Face.
 2. In app, tap **Install / Verify**, pick the `.gguf` file (or copy to app-private storage).
@@ -71,7 +86,7 @@ GHOST//WORKER is a local-first intelligence agent. All AI inference runs strictl
 1. **No Action Claim Without Receipt:** Free-chat generation cannot promise or claim device changes, web searches, or URLs without a verified tool/online receipt.
 2. **Explicit Approval:** No file moves, renames, deletes, skill edits, or dial/SMS/calendar intents occur without owner approval.
 3. **Duplicate Protection:** Overlapping root mirrors are excluded from duplicate deletion proposals.
-4. **Local Privacy by Default:** All AI inference, memory, Room v3 database, logs, and file scans stay 100% on-device. When Online Search is explicitly turned ON, only the sanitized search query is sent (never owner memories), and optional provider API keys are stored encrypted via Android Keystore AES-GCM-256.
+4. **Local Privacy by Default:** All AI inference, memory, Room v4 database, logs, and file scans stay 100% on-device. When Online Search is explicitly turned ON, only the sanitized search query is sent (never owner memories), and optional provider API keys are stored encrypted via Android Keystore AES-GCM-256.
 
 ---
-*Date: 23 December 2026 · Version 1.1.0 · License: MIT / Apache 2.0*
+*Date: 23 December 2026 · Version 1.2.0 · License: MIT / Apache 2.0*

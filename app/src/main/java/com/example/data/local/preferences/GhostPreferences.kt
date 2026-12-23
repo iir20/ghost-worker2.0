@@ -46,6 +46,11 @@ data class GhostUserPrefs(
     val prayerLon: Double = 90.4125,
     val prayerLocationLabel: String = "Dhaka, BD",
     val curiosityActive: Boolean = false,
+    val lastSeenRegistryVersion: Int = 0,
+    val chatLargeFont: Boolean = false,
+    val lastCuriosityBriefDate: String = "",
+    val nightConsolidationEnabled: Boolean = false,
+    val disabledOptionalCapsCsv: String = "",
 )
 
 class GhostPreferences(private val context: Context) {
@@ -83,6 +88,11 @@ class GhostPreferences(private val context: Context) {
         val PRAYER_LON = androidx.datastore.preferences.core.doublePreferencesKey("prayer_lon")
         val PRAYER_LABEL = stringPreferencesKey("prayer_location_label")
         val CURIOSITY_ACTIVE = booleanPreferencesKey("curiosity_active")
+        val LAST_SEEN_REG_VER = intPreferencesKey("last_seen_registry_version")
+        val CHAT_LARGE_FONT = booleanPreferencesKey("chat_large_font")
+        val LAST_CURIOSITY_BRIEF_DATE = stringPreferencesKey("last_curiosity_brief_date")
+        val NIGHT_CONSOLIDATION = booleanPreferencesKey("night_consolidation_enabled")
+        val DISABLED_OPT_CAPS = stringPreferencesKey("disabled_optional_caps_csv")
     }
 
     val prefsFlow: Flow<GhostUserPrefs> = context.ghostDataStore.data.map { p ->
@@ -120,6 +130,11 @@ class GhostPreferences(private val context: Context) {
             prayerLon = p[Keys.PRAYER_LON] ?: 90.4125,
             prayerLocationLabel = p[Keys.PRAYER_LABEL] ?: "Dhaka, BD",
             curiosityActive = p[Keys.CURIOSITY_ACTIVE] ?: false,
+            lastSeenRegistryVersion = p[Keys.LAST_SEEN_REG_VER] ?: 0,
+            chatLargeFont = p[Keys.CHAT_LARGE_FONT] ?: false,
+            lastCuriosityBriefDate = p[Keys.LAST_CURIOSITY_BRIEF_DATE] ?: "",
+            nightConsolidationEnabled = p[Keys.NIGHT_CONSOLIDATION] ?: false,
+            disabledOptionalCapsCsv = p[Keys.DISABLED_OPT_CAPS] ?: "",
         )
     }
 
@@ -255,6 +270,30 @@ class GhostPreferences(private val context: Context) {
             p[Keys.PRAYER_LAT] = lat
             p[Keys.PRAYER_LON] = lon
             p[Keys.PRAYER_LABEL] = label
+        }
+    }
+
+    suspend fun setLastSeenRegistryVersion(version: Int) {
+        context.ghostDataStore.edit { it[Keys.LAST_SEEN_REG_VER] = version }
+    }
+
+    suspend fun setChatLargeFont(large: Boolean) {
+        context.ghostDataStore.edit { it[Keys.CHAT_LARGE_FONT] = large }
+    }
+
+    suspend fun setLastCuriosityBriefDate(dateKey: String) {
+        context.ghostDataStore.edit { it[Keys.LAST_CURIOSITY_BRIEF_DATE] = dateKey }
+    }
+
+    suspend fun setNightConsolidationEnabled(enabled: Boolean) {
+        context.ghostDataStore.edit { it[Keys.NIGHT_CONSOLIDATION] = enabled }
+    }
+
+    suspend fun setOptionalCapEnabled(key: String, enabled: Boolean) {
+        context.ghostDataStore.edit { p ->
+            val set = (p[Keys.DISABLED_OPT_CAPS] ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            if (enabled) set.remove(key) else set.add(key)
+            p[Keys.DISABLED_OPT_CAPS] = set.joinToString(",")
         }
     }
 

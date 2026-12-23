@@ -8,6 +8,10 @@ enum class ChatRouteType(val label: String) {
     IDENTITY("IDENTITY"),
     CURIOSITY("CURIOSITY"),
     ONLINE_SEARCH("ONLINE_SEARCH"),
+    GAP_ANALYSIS("GAP ANALYSIS"),
+    ADD_SKILL("SKILL BUILDER"),
+    INTROSPECTION("REFLECTION"),
+    DEEP_THINK("DEEP THINK"),
     CHAT("CHAT"),
     CLARIFY("CLARIFY"),
     HELP("HELP"),
@@ -149,13 +153,82 @@ object ChatRouter {
             )
         }
 
-        // 2. Identity / creator / origin / human check / limitations (NEVER hallucinated by chat LLM)
-        val identity = CapabilityRegistry.matchIdentityOrCreator(text)
+        // 1b. Phase 6B — Explicit Deep Think command ("think deeply: ...", "bhalo kore bhabo: ...")
+        ThinkingSystem.isDeepThinkRequest(text)?.let { deepGoal ->
+            return ChatRouteDecision(
+                type = ChatRouteType.DEEP_THINK,
+                language = lang,
+                reason = "deep_think",
+                plannerCommand = deepGoal,
+            )
+        }
+
+        // 1c. Phase 4/5 — "add a skill for X" / "add capability X" builder (checked before introspection so "add a skill for consciousness" gets ADD_SKILL refusal + Reflection offer)
+        val addSkillMatch = Regex("^(?:add|create|make|build)\\s+(?:a\\s+)?(?:new\\s+)?(?:skill|capability)\\s+(?:for|to|called|named)?\\s*(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (addSkillMatch != null) {
+            val req = addSkillMatch.groupValues[1].trim().removeSuffix("?").removeSuffix(".").trim()
+            if (req.isNotBlank()) {
+                return ChatRouteDecision(
+                    type = ChatRouteType.ADD_SKILL,
+                    language = lang,
+                    reason = "add_skill",
+                    plannerCommand = req,
+                )
+            }
+        }
+
+        // 1d. Phase 6 — Introspection / consciousness / thoughts / why-did-you-do-that
+        ThinkingSystem.matchIntrospection(text, lang)?.let { kind ->
+            return ChatRouteDecision(
+                type = ChatRouteType.INTROSPECTION,
+                language = lang,
+                reason = kind,
+            )
+        }
+
+        // 2. Identity / creator / origin / human check / runtime / purpose / learning / limitations
+        val identity = IdentityCore.matchIdentityOrSelfQuery(text)
         if (identity != null) {
             return ChatRouteDecision(
                 type = ChatRouteType.IDENTITY,
                 language = lang,
                 reason = "identity:${identity.capabilityId}",
+            )
+        }
+
+        // 2c. Phase 0 — Deterministic Gap Analysis for unsupported requests
+        IdentityCore.buildGapAnalysis(text)?.let { gap ->
+            return ChatRouteDecision(
+                type = ChatRouteType.GAP_ANALYSIS,
+                language = lang,
+                reason = "gap:${gap.requestedFeature}",
+                plannerCommand = text,
+            )
+        }
+
+        // 2d. Phase 2 — Review previous messages, write about myself, scan photo
+        if (containsAny(lower, "review all previous messages", "review previous messages", "previous messages", "past messages", "show chat history")) {
+            return ChatRouteDecision(
+                type = ChatRouteType.DETERMINISTIC,
+                language = lang,
+                reason = "review_history",
+                deterministicRoute = DeterministicRoute("review_history", "", matchedLanguage = lang),
+            )
+        }
+        if (containsAny(lower, "write about myself", "about myself", "amar somporke likho", "describe myself")) {
+            return ChatRouteDecision(
+                type = ChatRouteType.MEMORY,
+                language = lang,
+                reason = "write_about_owner",
+                deterministicRoute = DeterministicRoute("recall_memory", "profile_summary", matchedLanguage = lang),
+            )
+        }
+        if (containsAny(lower, "scan photo", "scan image", "scan this photo", "ocr photo", "chobi scan")) {
+            return ChatRouteDecision(
+                type = ChatRouteType.DETERMINISTIC,
+                language = lang,
+                reason = "scan_photo",
+                deterministicRoute = DeterministicRoute("scan_photo", "", matchedLanguage = lang),
             )
         }
 
@@ -355,6 +428,21 @@ object ChatRouter {
                 reason = "ambiguous_bare_noun:${words[0]}",
                 clarifyPrompt = clarify,
             )
+        }
+
+        // 9b. Phase 2 — Factual biography/entity queries ("who is Tarek zia") -> grounded ONLINE_SEARCH (or honest offline refusal in repo)
+        val whoIsMatch = Regex("^(?:who\\s+is|who\\s+was|tell\\s+me\\s+about)\\s+([A-Z\\p{L}][\\p{L} .'-]{2,48})[?.!]*$", RegexOption.IGNORE_CASE).find(text)
+        if (whoIsMatch != null) {
+            val subject = whoIsMatch.groupValues[1].trim()
+            val subjLower = subject.lowercase(Locale.US)
+            if (subjLower !in setOf("jarvis", "you", "me", "i", "my creator", "your creator", "your owner")) {
+                return ChatRouteDecision(
+                    type = ChatRouteType.ONLINE_SEARCH,
+                    language = lang,
+                    reason = "factual_who_is",
+                    onlineSearchQuery = subject,
+                )
+            }
         }
 
         // 10. Default: conversational CHAT

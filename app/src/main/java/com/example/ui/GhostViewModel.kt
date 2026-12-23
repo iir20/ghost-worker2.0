@@ -28,10 +28,16 @@ import com.example.core.search.WebSearchResponse
 import com.example.data.local.database.JarvisMemoryEntity
 import com.example.data.local.database.ReminderEntity
 import com.example.data.local.database.SearchHistoryEntity
+import com.example.core.jarvis.CapabilityHealthReport
+import com.example.core.jarvis.CapabilityUpdatesEngine
+import com.example.core.jarvis.SelfStateSnapshot
+import com.example.core.jarvis.ThinkingSystem
 import com.example.data.local.database.SelfReportEntity
 import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
+import com.example.data.local.database.StandingGoalEntity
 import com.example.data.local.database.TerminalLogEntity
+import com.example.data.local.database.ThoughtLogEntity
 import com.example.domain.model.AgentPipelineStage
 import com.example.domain.model.CuriosityQuestion
 import com.example.domain.model.DailyBrief
@@ -72,6 +78,8 @@ enum class JarvisOverlay {
     TERMINAL,
     SELF_REPORT,
     HEALTH,
+    CAPABILITIES,
+    THOUGHTS,
 }
 
 class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
@@ -213,6 +221,21 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
 
     val reminders: StateFlow<List<ReminderEntity>> =
         repo.reminders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val thoughtLogs: StateFlow<List<ThoughtLogEntity>> =
+        repo.thoughtLogs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val standingGoals: StateFlow<List<StandingGoalEntity>> =
+        repo.standingGoals.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _capabilityHealthReport = MutableStateFlow<CapabilityHealthReport?>(null)
+    val capabilityHealthReport: StateFlow<CapabilityHealthReport?> = _capabilityHealthReport.asStateFlow()
+
+    private val _selfState = MutableStateFlow(SelfStateSnapshot("unknown", "unknown", "no recent decision", 0, "unchecked"))
+    val selfState: StateFlow<SelfStateSnapshot> = _selfState.asStateFlow()
+
+    private val _nightReport = MutableStateFlow("")
+    val nightReport: StateFlow<String> = _nightReport.asStateFlow()
 
     val curiosityQuestion: StateFlow<CuriosityQuestion?> = combine(jarvisMemories, userPrefs) { mems, prefs ->
         val known = mems.map { it.memoryKey }.toSet()
@@ -708,6 +731,8 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
         when (overlay) {
             JarvisOverlay.HEALTH -> refreshHealthSnapshot()
             JarvisOverlay.TERMINAL -> browseSandboxDir(_sandboxCwd.value)
+            JarvisOverlay.CAPABILITIES -> runCapabilityHealthCheck()
+            JarvisOverlay.THOUGHTS -> refreshSelfState()
             else -> Unit
         }
     }
@@ -818,8 +843,11 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
             "open_terminal" -> openJarvisOverlay(JarvisOverlay.TERMINAL)
             "open_skills" -> openJarvisOverlay(JarvisOverlay.SKILLS)
             "open_self_report" -> openJarvisOverlay(JarvisOverlay.SELF_REPORT)
+            "open_capabilities" -> openJarvisOverlay(JarvisOverlay.CAPABILITIES)
+            "open_thoughts" -> openJarvisOverlay(JarvisOverlay.THOUGHTS)
             "open_settings" -> selectTab(GhostTab.SETTINGS)
             "open_files" -> selectTab(GhostTab.FILES)
+            "ask_about_me" -> submitCommand("what do you know about me")
             "action_propose_skill" -> viewModelScope.launch {
                 val p = repo.proposeSkillFromFailures()
                 emitToast("Drafted proposal: ${p.title}")
@@ -1063,6 +1091,148 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
             val removed = repo.runMaintenanceClearScratch()
             refreshHealthSnapshot()
             emitToast("Cleared $removed temporary scratch file(s).")
+        }
+    }
+
+    // --- Phase 4: Skill Registry & Builder ---
+
+    fun toggleSkillEnabled(skill: SkillEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.toggleSkillEnabled(skill.id, enabled)
+            emitToast("${skill.name}: ${if (enabled) "enabled" else "disabled"}.")
+        }
+    }
+
+    fun deleteSkill(skill: SkillEntity) {
+        viewModelScope.launch {
+            repo.deleteSkill(skill.id)
+            emitToast("Deleted skill '${skill.name}'.")
+        }
+    }
+
+    fun createCustomSkillProposal(
+        name: String,
+        triggers: String,
+        tool: String,
+        guardian: String,
+        tests: String,
+    ) {
+        viewModelScope.launch {
+            val p = repo.createCustomSkillProposal(name, triggers, tool, guardian, tests)
+            emitToast("Drafted ${p.lane} proposal: ${p.title}")
+        }
+    }
+
+    // --- Phase 5: Capability Registry & Updates ---
+
+    fun runCapabilityHealthCheck() {
+        viewModelScope.launch {
+            val prefs = userPrefs.value
+            val disabled = prefs.disabledOptionalCapsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val report = CapabilityUpdatesEngine.runHealthCheck(
+                onlineModeEnabled = prefs.onlineSearchEnabled,
+                hasStorageAccess = folders.value.isNotEmpty() || allFilesAccessGranted.value,
+                hasMicPermission = true,
+                registeredToolNames = com.example.domain.model.JarvisToolRegistry.toolNames,
+                disabledOptionalKeys = disabled,
+            )
+            _capabilityHealthReport.value = report
+        }
+    }
+
+    fun dismissNewCapabilitiesCard() {
+        viewModelScope.launch {
+            repo.setLastSeenRegistryVersion(CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION)
+        }
+    }
+
+    fun toggleOptionalCap(key: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setOptionalCapEnabled(key, enabled)
+            runCapabilityHealthCheck()
+            emitToast("Capability '$key': ${if (enabled) "ON" else "OFF"}.")
+        }
+    }
+
+    fun exportCapabilityPack(uri: Uri) {
+        viewModelScope.launch {
+            repo.exportCapabilityPackToUri(uri)
+                .onSuccess { hash -> emitToast("Exported capability pack (SHA-256 $hash...).") }
+                .onFailure { emitToast("Pack export failed: ${it.message}") }
+        }
+    }
+
+    fun importCapabilityPack(uri: Uri) {
+        viewModelScope.launch {
+            repo.importCapabilityPackFromUri(uri)
+                .onSuccess { emitToast(it) }
+                .onFailure { emitToast("Pack rejected: ${it.message}") }
+        }
+    }
+
+    // --- Phase 1 Accessibility ---
+
+    fun toggleChatLargeFont() {
+        viewModelScope.launch {
+            val next = !userPrefs.value.chatLargeFont
+            repo.setChatLargeFont(next)
+            emitToast(if (next) "Large chat font ON." else "Standard chat font.")
+        }
+    }
+
+    // --- Phase 6 & 6B: Reflection, Thoughts & Standing Goals ---
+
+    fun refreshSelfState() {
+        viewModelScope.launch {
+            runCatching { _selfState.value = repo.buildSelfStateSnapshot(userPrefs.value) }
+        }
+    }
+
+    fun toggleNightConsolidation(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setNightConsolidationEnabled(enabled)
+            emitToast(if (enabled) "Night consolidation enabled (charging)." else "Night consolidation OFF.")
+        }
+    }
+
+    fun runNightConsolidationNow() {
+        viewModelScope.launch {
+            val bat = repo.jarvis.device.readBattery()
+            val pendingProps = skillProposals.value.count { it.status == "PENDING" }
+            _nightReport.value = ThinkingSystem.formatNightConsolidationReport(
+                enabled = userPrefs.value.nightConsolidationEnabled,
+                isCharging = bat.isCharging,
+                memoryCount = jarvisMemories.value.size,
+                duplicateMemories = 0,
+                thoughtCount = thoughtLogs.value.size,
+                proposalCount = pendingProps,
+                batteryPercent = bat.percent,
+            )
+            emitToast("Consolidation check complete.")
+        }
+    }
+
+    fun addStandingGoal(title: String) {
+        viewModelScope.launch {
+            if (title.isNotBlank()) {
+                repo.addStandingGoal(title.trim())
+                emitToast("Added owner-approved standing goal.")
+            }
+        }
+    }
+
+    fun deleteStandingGoal(id: Long) {
+        viewModelScope.launch { repo.deleteStandingGoal(id) }
+    }
+
+    fun deleteThought(id: Long) {
+        viewModelScope.launch { repo.deleteThought(id) }
+    }
+
+    fun clearAllThoughts() {
+        viewModelScope.launch {
+            repo.clearAllThoughts()
+            emitToast("Thought & Decision Log cleared.")
         }
     }
 

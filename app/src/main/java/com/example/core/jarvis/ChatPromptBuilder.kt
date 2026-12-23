@@ -24,8 +24,7 @@ data class BuiltChatPrompt(
  */
 object ChatPromptBuilder {
 
-    const val BASE_SYSTEM_PROMPT =
-        "You are Jarvis, offline AI (Qwen2.5-1.5B). Not human. No web/internet, smart home, or unverified actions. Short natural EN/Bangla/Banglish (1-2 sentences)."
+    const val BASE_SYSTEM_PROMPT = IdentityCore.CANONICAL_BASE_SYSTEM_PROMPT
 
     const val DEFAULT_MAX_REPLY_TOKENS = 140
     const val DEFAULT_CTX_RESERVE_TOKENS = 200
