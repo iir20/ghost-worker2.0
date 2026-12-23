@@ -1,0 +1,163 @@
+name: Android Native Build & Verification (arm64-v8a llama.cpp)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: "21"
+  NDK_VERSION: "26.3.11579264"
+  CMAKE_VERSION: "3.22.1"
+  # Pinned stable SemVer release tag (Dec 2026); do NOT chase master.
+  LLAMA_CPP_REF: "v1.2.0"
+  # Conservative Snapdragon 7s Gen 3 (Cortex-A720/A520) ARM64 baseline (no SVE/SVE2, no i8mm).
+  GGML_CPU_ARM_ARCH: "armv8.2-a+dotprod"
+
+jobs:
+  build-native-and-verify:
+    name: Build arm64-v8a APK with libghost_llama.so
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (required by Robolectric SDK 36 & AGP 9)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Android SDK, NDK r26+, and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools build-tools;35.0.0 platforms;android-35 ndk;${{ env.NDK_VERSION }} cmake;${{ env.CMAKE_VERSION }}"
+
+      - name: Restore debug.keystore for CI debug signing
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Decoded debug.keystore from debug.keystore.base64"
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated temporary CI debug.keystore"
+          fi
+
+      - name: Clone llama.cpp (pinned stable tag, shallow)
+        run: |
+          echo "=== LLAMA.CPP BUILD CONFIG ==="
+          echo "LLAMA_CPP_REF=${LLAMA_CPP_REF}"
+          echo "GGML_CPU_ARM_ARCH=${GGML_CPU_ARM_ARCH}"
+          git clone --depth 1 --branch "${LLAMA_CPP_REF}" https://github.com/ggml-org/llama.cpp.git "${GITHUB_WORKSPACE}/../llama.cpp"
+          LLAMA_DIR="$(realpath "${GITHUB_WORKSPACE}/../llama.cpp")"
+          echo "LLAMA_CPP_DIR=${LLAMA_DIR}" >> "$GITHUB_ENV"
+          echo "Bundled llama.cpp ref=${LLAMA_CPP_REF} commit=$(git -C "${LLAMA_DIR}" rev-parse --short HEAD) ($(git -C "${LLAMA_DIR}" show -s --format=%cs HEAD))"
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric Android SDK jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk36-4.16.1-13921718-i7
+          restore-keys: |
+            robolectric-sdk36-
+
+      - name: Pre-fetch Robolectric SDK 36 jar (with retries)
+        run: |
+          VER="16-robolectric-13921718-i7"
+          DEST="${HOME}/.m2/repository/org/robolectric/android-all-instrumented/${VER}"
+          BASE_1="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/${VER}"
+          BASE_2="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/${VER}"
+          mkdir -p "${DEST}"
+          for FILE in \
+            "android-all-instrumented-${VER}.jar" \
+            "android-all-instrumented-${VER}.jar.sha512" \
+            "android-all-instrumented-${VER}.pom" \
+            "android-all-instrumented-${VER}.pom.sha512"; do
+            if [ -s "${DEST}/${FILE}" ]; then
+              echo "Cached: ${FILE}"
+              continue
+            fi
+            echo "Downloading ${FILE}..."
+            curl -fSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 300 \
+              -o "${DEST}/${FILE}.tmp" "${BASE_1}/${FILE}" || \
+            curl -fSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 300 \
+              -o "${DEST}/${FILE}.tmp" "${BASE_2}/${FILE}"
+            mv "${DEST}/${FILE}.tmp" "${DEST}/${FILE}"
+          done
+          ls -lh "${DEST}"
+
+      - name: Run unit and Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Print failing test summary (if any)
+        if: failure()
+        run: |
+          echo "=== TEST XML RESULTS ==="
+          grep -rnE '<testsuite |<failure |<error ' app/build/test-results/testDebugUnitTest/ || true
+
+      - name: Assemble debug APK with native llama.cpp (arm64-v8a)
+        run: |
+          set -o pipefail
+          echo "=== CMAKE / CPU FLAGS ==="
+          echo "ref=${LLAMA_CPP_REF} arch=${GGML_CPU_ARM_ARCH} GGML_NATIVE=OFF GGML_OPENCL=OFF GGML_VULKAN=OFF GGML_BLAS=OFF GGML_OPENMP=OFF"
+          ./gradlew :app:assembleDebug \
+            -PGHOST_BUILD_NATIVE=true \
+            -PLLAMA_CPP_DIR="${LLAMA_CPP_DIR}" \
+            -PLLAMA_CPP_REF="${LLAMA_CPP_REF}" \
+            -PGGML_CPU_ARM_ARCH="${GGML_CPU_ARM_ARCH}" \
+            --info --stacktrace 2>&1 | tee /tmp/native-build.log | grep -E "GHOST//WORKER:|CMAKE_C_FLAGS|CMAKE_CXX_FLAGS|ARM_ARCH|error:|fatal error:|FAILED:|BUILD SUCCESSFUL|Task :" || true
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Print native compile errors (if any)
+        if: failure()
+        run: |
+          if [ -f /tmp/native-build.log ]; then
+            echo "=== NATIVE COMPILE ERROR SUMMARY ==="
+            grep -nE "error:|fatal error:|FAILED:" /tmp/native-build.log | tail -n 40 || true
+          fi
+
+      - name: Verify libghost_llama.so is bundled in APK (fail loudly if missing)
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Debug APK not found at $APK_PATH"
+            exit 1
+          fi
+          echo "=== APK lib/arm64-v8a/ contents ==="
+          unzip -l "$APK_PATH" "lib/arm64-v8a/*"
+          if ! unzip -l "$APK_PATH" | grep -q "lib/arm64-v8a/libghost_llama.so"; then
+            echo "::error::FATAL: lib/arm64-v8a/libghost_llama.so is MISSING from $APK_PATH"
+            exit 1
+          fi
+          echo "PROOF: lib/arm64-v8a/libghost_llama.so verified inside APK."
+          ls -lh "$APK_PATH"
+
+      - name: Upload test results on failure or success
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostworker-unit-test-results
+          path: |
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: ignore
+
+      - name: Upload arm64-v8a debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostworker-arm64-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,0 +1,644 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.core.common.Formatters
+import com.example.core.jarvis.TtsVoiceInfo
+import com.example.data.local.database.SearchHistoryEntity
+import com.example.data.local.preferences.GhostUserPrefs
+import com.example.domain.model.DeviceHardwareSnapshot
+import com.example.domain.model.ModelRuntimeState
+import com.example.domain.model.VoiceCapabilityStatus
+import com.example.ui.theme.DotMatrixDivider
+import com.example.ui.theme.GhostActionButton
+import com.example.ui.theme.GhostChipButton
+import com.example.ui.theme.GhostPanel
+import com.example.ui.theme.GlyphDim
+import com.example.ui.theme.GlyphGrey
+import com.example.ui.theme.GlyphWhite
+import com.example.ui.theme.OledBlack
+import com.example.ui.theme.SectionHeader
+import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.SignalBadge
+import com.example.ui.theme.SignalCyan
+import com.example.ui.theme.SignalGreen
+import com.example.ui.theme.SignalRed
+import com.example.ui.theme.SurfacePanel
+
+@Composable
+fun SettingsScreen(
+    prefs: GhostUserPrefs,
+    modelState: ModelRuntimeState,
+    hardware: DeviceHardwareSnapshot,
+    onUpdateInference: (Int, Int, Boolean) -> Unit,
+    onUpdateWatcher: (Boolean, Int) -> Unit,
+    onUpdateSecurity: (Boolean, Boolean) -> Unit,
+    onPickModel: () -> Unit,
+    onUnloadModel: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    voiceStatus: VoiceCapabilityStatus? = null,
+    availableVoices: List<TtsVoiceInfo> = emptyList(),
+    ttsSpeaking: Boolean = false,
+    onToggleTtsMute: () -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
+    onUpdateVoicePrefs: (voiceEn: String?, voiceBn: String?, rate: Float?, pitch: Float?, sttLocale: String?) -> Unit = { _, _, _, _, _ -> },
+    onAuditionVoice: (voiceName: String, sampleLang: String) -> Unit = { _, _ -> },
+    onSetVoiceVerdict: (voiceName: String, verdict: String) -> Unit = { _, _ -> },
+    onResetVoiceDefaults: () -> Unit = {},
+    onOpenSystemTtsSettings: () -> Unit = {},
+    searchHistory: List<SearchHistoryEntity> = emptyList(),
+    searchKeyStatus: Map<String, Boolean> = emptyMap(),
+    onUpdateOnlineSearch: (enabled: Boolean?, safeSearch: Boolean?, provider: String?, cacheMin: Int?) -> Unit = { _, _, _, _ -> },
+    onSaveSearchApiKey: (provider: String, key: String) -> Unit = { _, _ -> },
+    onClearSearchApiKeys: () -> Unit = {},
+    onClearSearchHistory: () -> Unit = {},
+    onSetPrayerLocation: (lat: Double, lon: Double, label: String) -> Unit = { _, _, _ -> },
+) {
+    var ctxSlider by remember(prefs.contextLength) { mutableFloatStateOf(prefs.contextLength.toFloat()) }
+    var thrSlider by remember(prefs.threadCount) { mutableFloatStateOf(prefs.threadCount.toFloat()) }
+    var rateSlider by remember(prefs.ttsRate) { mutableFloatStateOf(prefs.ttsRate) }
+    var pitchSlider by remember(prefs.ttsPitch) { mutableFloatStateOf(prefs.ttsPitch) }
+    var showOnlineConfirmDialog by remember { mutableStateOf(false) }
+    var braveKeyInput by remember { mutableStateOf("") }
+    var tavilyKeyInput by remember { mutableStateOf("") }
+    var serperKeyInput by remember { mutableStateOf("") }
+
+    if (showOnlineConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showOnlineConfirmDialog = false },
+            containerColor = SurfacePanel,
+            title = {
+                Text("ENABLE ONLINE SEARCH?", style = MaterialTheme.typography.titleSmall, color = SignalAmber)
+            },
+            text = {
+                Text(
+                    "When you explicitly run \"web search <query>\", only that query text is sent to your chosen provider (never your personal memory, files, or chat history). Local AI inference remains 100% offline.\n\nবাংলা: আপনি নিজে \"web search\" লিখলে শুধু ওই সার্চ লেখাটি পাঠানো হবে। আপনার ফাইল, মেমোরি বা চ্যাট কখনো পাঠানো হবে না।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GlyphGrey,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showOnlineConfirmDialog = false
+                    onUpdateOnlineSearch(true, null, null, null)
+                }) {
+                    Text("ENABLE (OPT-IN)", color = SignalAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOnlineConfirmDialog = false }) {
+                    Text("KEEP OFFLINE", color = SignalGreen)
+                }
+            },
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Security Posture
+        item {
+            SectionHeader(title = "SECURITY & PRIVACY POSTURE", meta = if (prefs.onlineSearchEnabled) "OPT-IN SEARCH ON" else "OFFLINE DEFAULT")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel(borderColor = if (prefs.onlineSearchEnabled) SignalAmber else SignalGreen) {
+                SecurityRow(
+                    "NETWORK / ONLINE SEARCH",
+                    if (prefs.onlineSearchEnabled) "OPT-IN ON" else "OFF (BLOCKED)",
+                    if (prefs.onlineSearchEnabled) SignalAmber else SignalGreen,
+                )
+                SecurityRow("INTERNET PERMISSION", "MANIFEST (OPT-IN ONLY)", SignalCyan)
+                SecurityRow("CLOUD AI / FIREBASE", "DISABLED", SignalGreen)
+                SecurityRow("STORAGE ACCESS", "SCOPED SAF ONLY", SignalGreen)
+                SecurityRow("SHELL EXECUTION", "BLOCKED", SignalGreen)
+                SecurityRow("SILENT DELETE/OVERWRITE", "FORBIDDEN", SignalGreen)
+                SecurityRow("NATIVE LIB (libghost_llama.so)", if (modelState.nativeLibraryLoaded) "LOADED" else "NOT BUNDLED", if (modelState.nativeLibraryLoaded) SignalGreen else SignalAmber)
+            }
+        }
+
+        // Opt-In Online Search (OFF by default)
+        item {
+            SectionHeader(title = "ONLINE SEARCH (OPT-IN)", meta = if (prefs.onlineSearchEnabled) "ACTIVE" else "OFF BY DEFAULT")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel(borderColor = if (prefs.onlineSearchEnabled) SignalAmber else SurfacePanel) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Allow Explicit Web Search", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("Default OFF. Only sends exact query on \"web search ...\" — never memories or files.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.onlineSearchEnabled,
+                        onCheckedChange = { wantOn ->
+                            if (wantOn) showOnlineConfirmDialog = true
+                            else onUpdateOnlineSearch(false, null, null, null)
+                        },
+                        modifier = Modifier.testTag("settings_online_search_toggle"),
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = SignalAmber),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Safe Search Filter", style = MaterialTheme.typography.bodySmall, color = GlyphWhite)
+                        Text("Applies safe-search parameter where provider supports it.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.onlineSafeSearch,
+                        onCheckedChange = { onUpdateOnlineSearch(null, it, null, null) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("PROVIDER ORDER", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                Spacer(Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("auto" to "AUTO", "duckduckgo" to "DDG LITE", "wikipedia" to "WIKI", "brave" to "BRAVE", "tavily" to "TAVILY", "serper" to "SERPER").forEach { (id, label) ->
+                        GhostChipButton(
+                            label = label,
+                            selected = prefs.onlinePreferredProvider == id,
+                            onClick = { onUpdateOnlineSearch(null, null, id, null) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("CACHE WINDOW", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15 to "15M", 60 to "1H", 360 to "6H", 1440 to "24H").forEach { (min, label) ->
+                        GhostChipButton(
+                            label = label,
+                            selected = prefs.onlineCacheWindowMinutes == min,
+                            onClick = { onUpdateOnlineSearch(null, null, null, min) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("OPTIONAL API KEYS (ANDROID KEYSTORE AES-GCM ENCRYPTED)", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                Spacer(Modifier.height(6.dp))
+                listOf(
+                    Triple("brave", "Brave Search Key", braveKeyInput to { v: String -> braveKeyInput = v }),
+                    Triple("tavily", "Tavily Key", tavilyKeyInput to { v: String -> tavilyKeyInput = v }),
+                    Triple("serper", "Serper Key", serperKeyInput to { v: String -> serperKeyInput = v }),
+                ).forEach { (prov, label, statePair) ->
+                    val saved = searchKeyStatus[prov] == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = statePair.first,
+                            onValueChange = statePair.second,
+                            label = { Text(if (saved) "$label (SAVED)" else label, style = MaterialTheme.typography.labelSmall) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        GhostChipButton(
+                            label = "SAVE",
+                            selected = saved,
+                            onClick = {
+                                onSaveSearchApiKey(prov, statePair.first.trim())
+                                statePair.second("")
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostActionButton(
+                        label = "CLEAR KEYS",
+                        onClick = onClearSearchApiKeys,
+                        destructive = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostActionButton(
+                        label = "CLEAR HISTORY (${searchHistory.size})",
+                        onClick = onClearSearchHistory,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (searchHistory.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("RECENT QUERIES (LOCAL ONLY):", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    searchHistory.take(4).forEach { h ->
+                        Text(
+                            text = "• ${h.querySent.take(36)} (${h.provider} · ${h.resultCount} hits · ${Formatters.bytes(h.dataUsageBytes)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlyphGrey,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Prayer Time Location Selector (Offline Astronomical Calc)
+        item {
+            SectionHeader(title = "PRAYER TIME LOCATION", meta = prefs.prayerLocationLabel)
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                Text("Used only locally for offline solar Fajr/Dhuhr/Asr/Maghrib/Isha calculation (zero GPS tracking).", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                Spacer(Modifier.height(6.dp))
+                val presets = listOf(
+                    Triple(23.8103, 90.4125, "Dhaka, BD"),
+                    Triple(22.3569, 91.7832, "Chattogram, BD"),
+                    Triple(24.8949, 91.8687, "Sylhet, BD"),
+                    Triple(24.3636, 88.6241, "Rajshahi, BD"),
+                    Triple(22.8456, 89.5403, "Khulna, BD"),
+                    Triple(51.5072, -0.1276, "London, UK"),
+                    Triple(40.7128, -74.0060, "New York, US"),
+                )
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { (lat, lon, label) ->
+                        GhostChipButton(
+                            label = label,
+                            selected = prefs.prayerLocationLabel == label,
+                            onClick = { onSetPrayerLocation(lat, lon, label) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Performance & Local AI (8GB RAM Tuning)
+        item {
+            SectionHeader(title = "GHOST//BRAIN PERFORMANCE", meta = "8GB RAM TARGET")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                Text("CONTEXT LENGTH: ${ctxSlider.toInt()} tokens", style = MaterialTheme.typography.labelMedium, color = GlyphWhite)
+                Slider(
+                    value = ctxSlider,
+                    onValueChange = { ctxSlider = it },
+                    valueRange = 512f..4096f,
+                    steps = 6,
+                    colors = SliderDefaults.colors(thumbColor = GlyphWhite, activeTrackColor = GlyphWhite, inactiveTrackColor = SurfacePanel),
+                )
+                Text("CPU THREADS: ${thrSlider.toInt()} / ${hardware.coreCount} cores", style = MaterialTheme.typography.labelMedium, color = GlyphWhite)
+                Slider(
+                    value = thrSlider,
+                    onValueChange = { thrSlider = it },
+                    valueRange = 1f..hardware.coreCount.coerceIn(2, 8).toFloat(),
+                    steps = (hardware.coreCount.coerceIn(2, 8) - 2).coerceAtLeast(0),
+                    colors = SliderDefaults.colors(thumbColor = GlyphWhite, activeTrackColor = GlyphWhite, inactiveTrackColor = SurfacePanel),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keep Model Loaded", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("ON by default so chat stays warm between turns (Android still unloads on critical low memory).", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.keepModelLoaded,
+                        onCheckedChange = { onUpdateInference(ctxSlider.toInt(), thrSlider.toInt(), it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostActionButton(
+                        label = "APPLY CONFIG",
+                        onClick = { onUpdateInference(ctxSlider.toInt(), thrSlider.toInt(), prefs.keepModelLoaded) },
+                        primary = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostActionButton(
+                        label = "PICK .GGUF",
+                        onClick = onPickModel,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (modelState.status.name == "READY_LOADED") {
+                    Spacer(Modifier.height(8.dp))
+                    GhostActionButton(label = "UNLOAD MODEL NOW", onClick = onUnloadModel, destructive = true, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        // Ghost Watcher (WorkManager)
+        item {
+            SectionHeader(title = "GHOST//WATCHER", meta = "WORKMANAGER")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Periodic Background Scan", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("Android Doze enforces ≥15m WorkManager intervals.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.watcherEnabled,
+                        onCheckedChange = { onUpdateWatcher(it, prefs.scanIntervalMinutes) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("INTERVAL (MINUTES)", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15, 30, 60, 180).forEach { min ->
+                        GhostChipButton(
+                            label = "${min}M",
+                            selected = prefs.scanIntervalMinutes == min,
+                            onClick = { onUpdateWatcher(prefs.watcherEnabled, min) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Guardian Switches
+        item {
+            SectionHeader(title = "GUARDIAN CONTROLS", meta = "L0–L4")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Strict Approval Mode", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("Enforce explicit extra confirmation for L4 actions.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.strictApprovalMode,
+                        onCheckedChange = { onUpdateSecurity(it, prefs.notificationsEnabled) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Workflow Notifications", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("Alert on completed background workflow runs.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = prefs.notificationsEnabled,
+                        onCheckedChange = { onUpdateSecurity(prefs.strictApprovalMode, it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+            }
+        }
+
+        // Voice Jarvis (TTS, STT, Audition & Natural Prosody)
+        item {
+            SectionHeader(title = "VOICE JARVIS (TTS & STT)", meta = if (prefs.ttsMuted) "VOICE OFF" else "VOICE ON")
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Speak Replies Aloud (TTS)", style = MaterialTheme.typography.titleMedium, color = GlyphWhite)
+                        Text("Speaks only reply text (no chips, citations, or markdown).", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = !prefs.ttsMuted,
+                        onCheckedChange = { wantOn -> if (wantOn == prefs.ttsMuted) onToggleTtsMute() },
+                        colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = GlyphWhite),
+                    )
+                }
+                if (ttsSpeaking) {
+                    Spacer(Modifier.height(6.dp))
+                    GhostActionButton(label = "STOP SPEAKING NOW", onClick = onStopSpeaking, destructive = true, modifier = Modifier.fillMaxWidth())
+                }
+                voiceStatus?.let { vs ->
+                    Spacer(Modifier.height(6.dp))
+                    SecurityRow(
+                        "ON-DEVICE STT",
+                        vs.sttLabelShort.ifBlank { if (vs.onDeviceSttAvailable) "ON-DEVICE" else "UNAVAILABLE" },
+                        if (vs.onDeviceSttAvailable) SignalGreen else SignalAmber,
+                    )
+                    if (vs.dndNote.isNotBlank()) {
+                        Text("NOTE: ${vs.dndNote}", style = MaterialTheme.typography.labelSmall, color = SignalAmber)
+                    }
+                    if (vs.banglaVoiceNotice.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(vs.banglaVoiceNotice, style = MaterialTheme.typography.labelSmall, color = SignalAmber)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("SPEECH RATE: ${String.format(java.util.Locale.US, "%.2fx", rateSlider)} (default 0.95x)", style = MaterialTheme.typography.labelMedium, color = GlyphWhite)
+                Slider(
+                    value = rateSlider,
+                    onValueChange = { rateSlider = it },
+                    onValueChangeFinished = { onUpdateVoicePrefs(null, null, rateSlider, null, null) },
+                    valueRange = 0.70f..1.40f,
+                    colors = SliderDefaults.colors(thumbColor = GlyphWhite, activeTrackColor = GlyphWhite, inactiveTrackColor = SurfacePanel),
+                )
+                Text("SPEECH PITCH: ${String.format(java.util.Locale.US, "%.2f", pitchSlider)} (default 0.85 · male Jarvis)", style = MaterialTheme.typography.labelMedium, color = GlyphWhite)
+                Slider(
+                    value = pitchSlider,
+                    onValueChange = { pitchSlider = it },
+                    onValueChangeFinished = { onUpdateVoicePrefs(null, null, null, pitchSlider, null) },
+                    valueRange = 0.75f..1.30f,
+                    colors = SliderDefaults.colors(thumbColor = GlyphWhite, activeTrackColor = GlyphWhite, inactiveTrackColor = SurfacePanel),
+                )
+                Spacer(Modifier.height(6.dp))
+                GhostActionButton(
+                    label = "RESET TO JARVIS DEFAULT (MALE en-GB · 0.85 / 0.95)",
+                    onClick = {
+                        rateSlider = 0.95f
+                        pitchSlider = 0.85f
+                        onResetVoiceDefaults()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("PUSH-TO-TALK LOCALE", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("auto" to "AUTO", "en-US" to "EN", "bn-BD" to "বাংলা").forEach { (code, label) ->
+                        GhostChipButton(
+                            label = label,
+                            selected = prefs.sttLocaleMode == code,
+                            onClick = { onUpdateVoicePrefs(null, null, null, null, code) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Experimental Wake Word (OFF)", style = MaterialTheme.typography.titleMedium, color = GlyphDim)
+                        Text("Disabled by default — always-listening drains battery and requires separate audio model.", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                    }
+                    Switch(
+                        checked = false,
+                        onCheckedChange = {},
+                        enabled = false,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                GhostActionButton(
+                    label = "OPEN SYSTEM TTS SETTINGS (GET GOOGLE TTS bn-BD / EN)",
+                    onClick = onOpenSystemTtsSettings,
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (availableVoices.isNotEmpty()) {
+                    val verdicts = remember(prefs.ttsVoiceVerdictsCsv) {
+                        com.example.data.local.preferences.GhostPreferences.parseVoiceVerdicts(prefs.ttsVoiceVerdictsCsv)
+                    }
+                    val enVoices = availableVoices.filter { !it.localeTag.startsWith("bn", ignoreCase = true) }.take(8)
+                    val bnVoices = availableVoices.filter { it.localeTag.startsWith("bn", ignoreCase = true) }.take(6)
+                    val groups = listOf("ENGLISH (en-GB MALE FIRST)" to enVoices, "BANGLA (bn-BD / bn-IN)" to bnVoices)
+                        .filter { it.second.isNotEmpty() }
+
+                    groups.forEach { (groupTitle, list) ->
+                        Spacer(Modifier.height(10.dp))
+                        Text("$groupTitle · ${list.size} SHOWN", style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+                        list.forEach { v ->
+                            val isBn = v.localeTag.startsWith("bn", ignoreCase = true)
+                            val selected = if (isBn) prefs.ttsVoiceNameBn == v.name else prefs.ttsVoiceNameEn == v.name
+                            val verdict = verdicts[v.name.replace(",", "_").replace("=", "_")]
+                            val qColor = when (v.qualityLabel) {
+                                "HIGH" -> SignalGreen
+                                "NORMAL" -> SignalAmber
+                                else -> SignalRed
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            GhostPanel(borderColor = if (selected) SignalGreen else SurfacePanel, padding = 8.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${v.displayLanguage} · ${v.name.takeLast(24)}", style = MaterialTheme.typography.labelSmall, color = GlyphWhite)
+                                            Spacer(Modifier.height(2.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                SignalBadge(text = v.qualityLabel, color = qColor, backgroundColor = SurfacePanel)
+                                                SignalBadge(
+                                                    text = if (v.genderLabel == "UNKNOWN") "NEUTRAL?" else v.genderLabel,
+                                                    color = when (v.genderLabel) {
+                                                        "MALE" -> SignalCyan
+                                                        "FEMALE" -> SignalAmber
+                                                        else -> GlyphGrey
+                                                    },
+                                                    backgroundColor = SurfacePanel,
+                                                )
+                                                SignalBadge(
+                                                    text = if (v.isNetworkRequired) "NETWORK" else "OFFLINE",
+                                                    color = if (v.isNetworkRequired) SignalRed else SignalGreen,
+                                                    backgroundColor = SurfacePanel,
+                                                )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            GhostChipButton(
+                                                label = if (isBn) "SAMPLE" else "TEST",
+                                                selected = false,
+                                                onClick = { onAuditionVoice(v.name, if (isBn) "bn" else "en") },
+                                            )
+                                            GhostChipButton(
+                                                label = if (selected) "USED" else "USE",
+                                                selected = selected,
+                                                onClick = {
+                                                    if (isBn) onUpdateVoicePrefs(null, v.name, null, null, null)
+                                                    else onUpdateVoicePrefs(v.name, null, null, null, null)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("VERDICT:", style = MaterialTheme.typography.labelSmall, color = GlyphDim)
+                                        GhostChipButton(
+                                            label = "LIKE",
+                                            selected = verdict == "LIKE",
+                                            onClick = { onSetVoiceVerdict(v.name, "LIKE") },
+                                        )
+                                        GhostChipButton(
+                                            label = "ROBOTIC",
+                                            selected = verdict == "ROBOTIC",
+                                            onClick = { onSetVoiceVerdict(v.name, "ROBOTIC") },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "OFFLINE NEURAL VOICE STATUS (NOT INSTALLED): Online Search is opt-in and OFF by default; no in-app voice pack download is performed. Candidate Piper / sherpa-onnx VITS male packs for a future approved sideload build: en_GB-alan-medium (~63 MB), en_US-ryan-medium (~63 MB), en_GB-northern_english_male-medium (~63 MB), bn MMS/VITS (~110 MB). Bangla sentences automatically stay separate from English phonemes.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GlyphDim,
+                )
+            }
+        }
+
+        // Hardware Info & Backup
+        item {
+            SectionHeader(title = "HARDWARE & BACKUP", meta = hardware.cpuAbi.uppercase())
+            Spacer(Modifier.height(8.dp))
+            GhostPanel {
+                SecurityRow("TOTAL RAM", Formatters.bytes(hardware.totalRamBytes), GlyphWhite)
+                SecurityRow("AVAILABLE RAM", Formatters.bytes(hardware.availableRamBytes), if (hardware.lowMemory) SignalRed else SignalGreen)
+                SecurityRow("FREE STORAGE", Formatters.bytes(hardware.freeStorageBytes), GlyphWhite)
+                SecurityRow("CPU CORES", "${hardware.coreCount}", GlyphWhite)
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostActionButton(label = "EXPORT BACKUP", onClick = onExportBackup, modifier = Modifier.weight(1f))
+                    GhostActionButton(label = "RESTORE BACKUP", onClick = onImportBackup, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Honest Android Limitations
+        item {
+            DotMatrixDivider()
+            Spacer(Modifier.height(6.dp))
+            GhostPanel(borderColor = SignalAmber) {
+                Text("HONEST ANDROID PLATFORM LIMITATIONS", style = MaterialTheme.typography.labelLarge, color = SignalAmber)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "1. Real-time continuous FileObserver monitoring is restricted for SAF document trees and Doze mode; periodic WorkManager scans (≥15m) + manual rescan are used.\n" +
+                        "2. SAF deletions are permanent (Android provides no Trash rollback for arbitrary DocumentFile deletes).\n" +
+                        "3. Native llama.cpp inference requires building libghost_llama.so locally with Android NDK + llama.cpp (-PGHOST_BUILD_NATIVE=true) and installing a local Qwen3-1.7B-Instruct Q4_K_M GGUF file.\n" +
+                        "4. Pure-Kotlin PDF extraction reads uncompressed/FlateDecode text streams; scanned image PDFs require OCR.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GlyphGrey,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecurityRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(28.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
+        SignalBadge(text = value, color = valueColor, backgroundColor = SurfacePanel)
+    }
+}
