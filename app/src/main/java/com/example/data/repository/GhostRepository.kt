@@ -814,6 +814,7 @@ class GhostRepository(
 
             // 3-5. HELP / IDENTITY / CAPABILITY / ONLINE_SEARCH / CURIOSITY / MEMORY / DETERMINISTIC
             val ownerName = database.jarvisMemoryDao().findByKey("owner_name")?.value
+                ?: database.jarvisMemoryDao().findByKey("owner_full_name")?.value
             val skillCount = database.skillDao().getAll().size
             val decision = ChatRouter.classify(text)
 
@@ -917,6 +918,7 @@ class GhostRepository(
                         lang = decision.language,
                         onlineModeEnabled = prefs.onlineSearchEnabled,
                         skillCount = skillCount,
+                        accessibilityEnabled = GhostAccessibilityService.connected.value,
                     )
                     val actionsTag = overview.actions.joinToString(",") { "${it.actionId}|${it.label}" }
                     commandDao.insert(
@@ -935,14 +937,20 @@ class GhostRepository(
                 }
 
                 ChatRouteType.IDENTITY -> {
-                    val answer = CapabilityRegistry.matchIdentityOrCreator(text, ownerName)
-                        ?: CapabilityRegistry.matchIdentityOrCreator("who are you", ownerName)!!
+                    val answer = CapabilityRegistry.matchIdentityOrCreator(
+                        rawInput = text,
+                        ownerName = ownerName,
+                        appVersion = "2.0.0",
+                        onlineModeEnabled = prefs.onlineSearchEnabled,
+                        skillCount = skillCount,
+                    ) ?: CapabilityRegistry.matchIdentityOrCreator("who are you", ownerName, appVersion = "2.0.0")!!
+                    val actionsTag = answer.actions.joinToString(",") { "${it.actionId}|${it.label}" }
                     commandDao.insert(
                         CommandMessageEntity(
                             role = "IDENTITY",
                             title = answer.title,
                             body = answer.body,
-                            toolsUsed = "identity:${answer.capabilityId}",
+                            toolsUsed = if (actionsTag.isNotBlank()) "cap_actions:$actionsTag" else "identity:${answer.capabilityId}",
                             permissionLevel = PermissionLevel.L0_READ.code,
                             truthLabel = TruthLabel.VERIFIED.code,
                             engineLabel = "CAPABILITY REGISTRY",
@@ -959,6 +967,7 @@ class GhostRepository(
                         onlineModeEnabled = prefs.onlineSearchEnabled,
                         skillCount = skillCount,
                         ownerName = ownerName,
+                        accessibilityEnabled = GhostAccessibilityService.connected.value,
                     )
                     if (answer != null) {
                         val actionsTag = answer.actions.joinToString(",") { "${it.actionId}|${it.label}" }
@@ -1231,9 +1240,11 @@ class GhostRepository(
                         return@withContext
                     }
                     val allowed = getAllowedAutomationPackages()
+                    val accEnabled = GhostAccessibilityService.connected.value
+                    val overlayEnabled = GhostAccessibilityService.canDrawOverlays(context)
                     val guarded = AppAutomationEngine.evaluateExecutionGuard(
                         plan = plan,
-                        accessibilityEnabled = GhostAccessibilityService.connected.value,
+                        accessibilityEnabled = accEnabled,
                         allowedPackages = allowed,
                         screenNodes = GhostAccessibilityService.lastNodes.value,
                         ownerApproved = false,
@@ -1248,17 +1259,35 @@ class GhostRepository(
                             receiptSummary = guarded.receiptSummary,
                         )
                     )
+                    val draftLine = if (guarded.draftText.isNotBlank()) "Draft text: \"${guarded.draftText}\"\n" else if (guarded.queryText.isNotBlank()) "Query: \"${guarded.queryText}\"\n" else ""
                     val stepsPreview = guarded.steps.joinToString("\n") { "${it.index}. [${it.action}] ${it.targetLabel}" }
+                    val body = if (guarded.status == "NEEDS_ACCESSIBILITY") {
+                        buildString {
+                            appendLine("Parsed task: ${guarded.targetApp.displayName} → ${guarded.taskTitle}")
+                            if (draftLine.isNotBlank()) append(draftLine)
+                            appendLine()
+                            appendLine(AppAutomationEngine.buildEnableInstructions(guarded.targetApp, accEnabled, overlayEnabled))
+                            appendLine()
+                            append("Planned steps:\n$stepsPreview")
+                        }
+                    } else {
+                        "${guarded.taskTitle}\n${draftLine}${guarded.receiptSummary}\n\nSteps:\n$stepsPreview"
+                    }
+                    val actionBtn = if (guarded.status == "NEEDS_ACCESSIBILITY") {
+                        "cap_actions:open_automation|Open Automation (Enable & Review)"
+                    } else {
+                        "cap_actions:open_automation|Review & Approve in Automation"
+                    }
                     commandDao.insert(
                         CommandMessageEntity(
                             role = "APP_AUTOMATION",
-                            title = "AUTOMATION // ${guarded.status}",
-                            body = "${guarded.taskTitle}\n${guarded.receiptSummary}\n\nSteps:\n$stepsPreview",
-                            toolsUsed = "cap_actions:open_automation|Review & Approve in Automation",
+                            title = if (guarded.status == "NEEDS_ACCESSIBILITY") "AUTOMATION // ENABLE PERMISSIONS" else "AUTOMATION // ${guarded.status}",
+                            body = body,
+                            toolsUsed = actionBtn,
                             permissionLevel = PermissionLevel.L3_EXEC.code,
                             truthLabel = TruthLabel.VERIFIED.code,
                             engineLabel = "AUTOMATION ENGINE",
-                            sourceCitation = "app=${guarded.targetApp.packageName} · approval required",
+                            sourceCitation = "app=${guarded.targetApp.packageName} · acc=${if (accEnabled) "ON" else "OFF"} · overlay=${if (overlayEnabled) "ON" else "OFF"}",
                         )
                     )
                     return@withContext
@@ -3525,6 +3554,7 @@ class GhostRepository(
             hasMicPermission = true,
             registeredToolNames = JarvisToolRegistry.toolNames,
             disabledOptionalKeys = disabledSet,
+            accessibilityEnabled = GhostAccessibilityService.connected.value,
         )
         val latestThought = database.thoughtLogDao().getRecent(1).firstOrNull()
         val bat = jarvis.device.readBattery()
@@ -3621,6 +3651,7 @@ class GhostRepository(
                 hasStorageAccess = folderDao.getAll().isNotEmpty() || _allFilesAccessGranted.value,
                 hasMicPermission = true,
                 disabledOptionalKeys = disabled,
+                accessibilityEnabled = GhostAccessibilityService.connected.value,
             )
             val skillsArr = org.json.JSONArray()
             database.skillDao().getAll().forEach { s ->

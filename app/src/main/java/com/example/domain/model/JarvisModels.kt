@@ -70,6 +70,7 @@ object JarvisToolRegistry {
         JarvisToolSpec("dial_sms_intent", "Prepare phone dialer or SMS composer with approval", PermissionLevel.L3_EXEC, true, "{\"tool\":\"dial_sms_intent\"}"),
         JarvisToolSpec("propose_workflow", "Queue a file workflow or folder scaffold for approval", PermissionLevel.L3_EXEC, true, "{\"tool\":\"propose_workflow\",\"project\":\"name\"}"),
         JarvisToolSpec("terminal_command", "Run allow-listed sandbox command or queue dangerous command", PermissionLevel.L3_EXEC, true, "{\"tool\":\"terminal_command\",\"query\":\"command\"}"),
+        JarvisToolSpec("app_automation", "Plan & execute owner-approved Accessibility tasks with sensitive-screen auto-stop", PermissionLevel.L3_EXEC, true, "{\"tool\":\"app_automation\",\"query\":\"task\"}"),
         JarvisToolSpec("propose_skill_edit", "Draft a versioned Lane A skill edit with diff and sandbox test", PermissionLevel.L2_PROPOSE, true, "{\"tool\":\"propose_skill_edit\",\"query\":\"slug\"}"),
         JarvisToolSpec("health_check", "Inspect app, RAM, battery, error log, and backup health", PermissionLevel.L0_READ, false, "{\"tool\":\"health_check\"}"),
         JarvisToolSpec("web_search", "Search the web with citations ONLY when Online Mode is enabled", PermissionLevel.L1_ANALYZE, false, "{\"tool\":\"web_search\",\"query\":\"topic\"}", onlineOnly = true),

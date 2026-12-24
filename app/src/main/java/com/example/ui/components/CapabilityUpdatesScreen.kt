@@ -64,6 +64,7 @@ fun CapabilityUpdatesScreen(
     showNewBuildCard: Boolean,
     onlineSearchEnabled: Boolean,
     disabledOptionalKeys: Set<String>,
+    accessibilityEnabled: Boolean = false,
     onDismissNewBuildCard: () -> Unit,
     onRunHealthCheck: () -> Unit,
     onToggleOptionalCap: (String, Boolean) -> Unit,
@@ -126,7 +127,14 @@ fun CapabilityUpdatesScreen(
             }
 
             item {
+                val activeTools = com.example.domain.model.JarvisToolRegistry.activeTools(onlineSearchEnabled).size
                 GhostPanel(padding = 12.dp) {
+                    Text(
+                        "Live state: Online Search=${if (onlineSearchEnabled) "ON" else "OFF"} · Accessibility=${if (accessibilityEnabled) "ON" else "OFF"} · $activeTools active tools",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SignalCyan,
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         "Honest delivery: Lane A capability packs (skills/prompts/routes) import via SHA-256 verified JSON with rollback. Core features require a new APK CI build + owner install.",
                         style = MaterialTheme.typography.labelSmall,
@@ -178,10 +186,10 @@ fun CapabilityUpdatesScreen(
                         color = GlyphDim,
                     )
                     if (cap.optionalToggleKey != null) {
-                        val checked = if (cap.optionalToggleKey == "online_search") {
-                            onlineSearchEnabled && cap.optionalToggleKey !in disabledOptionalKeys
-                        } else {
-                            cap.optionalToggleKey !in disabledOptionalKeys
+                        val checked = when (cap.optionalToggleKey) {
+                            "online_search" -> onlineSearchEnabled && cap.optionalToggleKey !in disabledOptionalKeys
+                            "accessibility" -> accessibilityEnabled && cap.optionalToggleKey !in disabledOptionalKeys
+                            else -> cap.optionalToggleKey !in disabledOptionalKeys
                         }
                         Spacer(Modifier.height(6.dp))
                         Row(

@@ -774,27 +774,36 @@ class JarvisCoordinator(
             }
 
             "recall_memory" -> {
-                if (route.arg == "owner_name") {
-                    val nameMem = memoryDao.findByKey("owner_name")
-                    val body = if (nameMem != null && nameMem.value.isNotBlank()) {
+                if (route.arg == "owner_name" || route.arg == "owner_full_name") {
+                    val fullNameMem = memoryDao.findByKey("owner_full_name")?.takeIf { it.value.isNotBlank() }
+                    val shortNameMem = memoryDao.findByKey("owner_name")?.takeIf { it.value.isNotBlank() }
+                    val primaryMem = fullNameMem ?: shortNameMem
+                    val body = if (primaryMem != null) {
+                        val extraShort = if (fullNameMem != null && shortNameMem != null && !fullNameMem.value.equals(shortNameMem.value, ignoreCase = true)) {
+                            " (short name: ${shortNameMem.value})"
+                        } else ""
                         when (route.matchedLanguage) {
-                            "bn" -> "আপনার নাম ${nameMem.value}। (উৎস: ${nameMem.source}, ${Formatters.dateTime(nameMem.updatedAt)})"
-                            "banglish" -> "Tomar nam ${nameMem.value}. (source: ${nameMem.source}, ${Formatters.dateTime(nameMem.updatedAt)})"
-                            else -> "Your name is ${nameMem.value}. (source: ${nameMem.source}, ${Formatters.dateTime(nameMem.updatedAt)})"
+                            "bn" -> "আপনার নাম ${primaryMem.value}$extraShort। (উৎস: ${primaryMem.source}, ${Formatters.dateTime(primaryMem.updatedAt)})"
+                            "banglish" -> "Tomar nam ${primaryMem.value}$extraShort. (source: ${primaryMem.source}, ${Formatters.dateTime(primaryMem.updatedAt)})"
+                            else -> if (fullNameMem != null) {
+                                "Your full name is ${primaryMem.value}$extraShort. (source: ${primaryMem.source}, ${Formatters.dateTime(primaryMem.updatedAt)})"
+                            } else {
+                                "Your name is ${primaryMem.value}. (source: ${primaryMem.source}, ${Formatters.dateTime(primaryMem.updatedAt)})"
+                            }
                         }
                     } else {
                         when (route.matchedLanguage) {
-                            "bn" -> "আমি এখনো আপনার নাম জানি না। বলুন: \"আমার নাম <নাম>\"।"
-                            "banglish" -> "Ami ekhono tomar nam jani na. Bolo: \"amar nam <Name>\"."
-                            else -> "I don't know your name yet. Say \"my name is <Name>\" or answer the curiosity prompt."
+                            "bn" -> "আমি এখনো আপনার নাম জানি না। বলুন: \"আমার পুরো নাম <নাম>\"।"
+                            "banglish" -> "Ami ekhono tomar nam jani na. Bolo: \"amar puro nam <Name>\"."
+                            else -> "I don't know your name yet. Say \"my full name is <Name>\" or \"my name is <Name>\"."
                         }
                     }
                     return@withContext buildMsg(
                         title = "MEMORY RECALL",
                         body = body,
                         tool = "recall_memory",
-                        truth = if (nameMem != null) TruthLabel.MEMORY else TruthLabel.DONT_KNOW,
-                        citation = if (nameMem != null) "Room jarvis_memories · key=owner_name" else "owner_name not stored",
+                        truth = if (primaryMem != null) TruthLabel.MEMORY else TruthLabel.DONT_KNOW,
+                        citation = if (primaryMem != null) "Room jarvis_memories · key=${primaryMem.memoryKey}" else "owner_full_name / owner_name not stored",
                         level = PermissionLevel.L0_READ,
                         role = "MEMORY",
                         engine = "LOCAL MEMORY",

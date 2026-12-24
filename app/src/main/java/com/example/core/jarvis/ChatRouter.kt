@@ -101,14 +101,14 @@ object ChatRouter {
     )
 
     private val fullNameSavePatterns = listOf(
-        Regex("^(?:my full name is|amar puro nam|amar full name)\\s+([\\p{L}][\\p{L} .'-]{2,48})[.!]?$", RegexOption.IGNORE_CASE),
-        Regex("^(?:আমার পুরো নাম)\\s+([\\p{L}][\\p{L} .'-]{2,48})[।.!]?$", RegexOption.IGNORE_CASE),
+        Regex("^(?:my\\s+full\\s+name\\s+(?:is|:)|full\\s+name\\s+(?:is|:)|amar\\s+puro\\s+nam(?:\\s+holo)?|amar\\s+full\\s+name(?:\\s+is|:)?)\\s+([\\p{L}][\\p{L} .'-]{2,64})[.!]?$", RegexOption.IGNORE_CASE),
+        Regex("^(?:আমার\\s+পুরো\\s+নাম(?:\\s+হলো)?)\\s+([\\p{L}][\\p{L} .'-]{2,64})[।.!]?$", RegexOption.IGNORE_CASE),
     )
 
     private val nameSavePatterns = listOf(
-        Regex("^(?:my name is|call me|i am|i'm)\\s+([\\p{L}][\\p{L} .'-]{1,32})[.!]?$", RegexOption.IGNORE_CASE),
-        Regex("^(?:amar nam|amar name)\\s+([\\p{L}][\\p{L} .'-]{1,32})[.!]?$", RegexOption.IGNORE_CASE),
-        Regex("^(?:আমার নাম)\\s+([\\p{L}][\\p{L} .'-]{1,32})[।.!]?$", RegexOption.IGNORE_CASE),
+        Regex("^(?:my name is|call me|i am|i'm)\\s+([\\p{L}][\\p{L} .'-]{1,48})[.!]?$", RegexOption.IGNORE_CASE),
+        Regex("^(?:amar nam|amar name)\\s+([\\p{L}][\\p{L} .'-]{1,48})[.!]?$", RegexOption.IGNORE_CASE),
+        Regex("^(?:আমার নাম)\\s+([\\p{L}][\\p{L} .'-]{1,48})[।.!]?$", RegexOption.IGNORE_CASE),
     )
 
     private val rejectedNameValues = setOf(
@@ -121,9 +121,11 @@ object ChatRouter {
 
     private val nameRecallPhrases = listOf(
         "what is my name", "what's my name", "whats my name", "do you know my name",
-        "what is my full name", "my full name",
+        "what is my full name", "what's my full name", "whats my full name",
+        "do you know my full name", "tell me my full name", "amar puro nam ki",
         "who am i", "who ami i", "who m i", "who i am", "do you know who i am",
         "amar nam ki", "amar name ki", "ami ke", "আমার নাম কী", "আমার নাম কি", "আমি কে",
+        "আমার পুরো নাম কী", "আমার পুরো নাম কি",
     )
 
     private val onlineSearchPatterns = listOf(
@@ -316,21 +318,13 @@ object ChatRouter {
             )
         }
 
-        // 6. Explicit MEMORY: name / full name / personal fact recall & auto-save
-        if (nameRecallPhrases.any { normalized.contains(it) || lower.contains(it) }) {
-            return ChatRouteDecision(
-                type = ChatRouteType.MEMORY,
-                language = lang,
-                reason = "recall_owner_name",
-                deterministicRoute = DeterministicRoute("recall_memory", "owner_name", matchedLanguage = lang),
-            )
-        }
-
+        // 6. Explicit MEMORY: check full-name & name SAVE statements BEFORE recall questions
         for (pattern in fullNameSavePatterns) {
             val match = pattern.find(text)
             if (match != null) {
                 val candidate = match.groupValues[1].trim()
-                if (candidate.length in 2..48 && !candidate.contains('?')) {
+                val candLower = candidate.lowercase(Locale.US)
+                if (candidate.length in 2..64 && !candidate.contains('?') && candLower !in rejectedNameValues) {
                     return ChatRouteDecision(
                         type = ChatRouteType.MEMORY,
                         language = lang,
@@ -349,7 +343,7 @@ object ChatRouter {
                 val candidate = match.groupValues[1].trim()
                 val candLower = candidate.lowercase(Locale.US)
                 val firstWord = candLower.split(Regex("\\s+")).firstOrNull().orEmpty()
-                if (candidate.length in 2..32 &&
+                if (candidate.length in 2..48 &&
                     !candidate.contains('?') &&
                     candLower !in rejectedNameValues &&
                     firstWord !in rejectedNameValues &&
@@ -366,6 +360,15 @@ object ChatRouter {
                     )
                 }
             }
+        }
+
+        if (nameRecallPhrases.any { normalized.contains(it) || lower.contains(it) }) {
+            return ChatRouteDecision(
+                type = ChatRouteType.MEMORY,
+                language = lang,
+                reason = "recall_owner_name",
+                deterministicRoute = DeterministicRoute("recall_memory", "owner_name", matchedLanguage = lang),
+            )
         }
 
         // Personal fact statements stated in chat (hobby, plants, city, food, books, etc.)

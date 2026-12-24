@@ -352,6 +352,7 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                 hasStorageAccess = folders.isNotEmpty() || allFilesAccessGranted,
                 hasMicPermission = true,
                 disabledOptionalKeys = disabledKeys,
+                accessibilityEnabled = accessibilityConnected,
             )
             CapabilityUpdatesScreen(
                 capabilities = caps,
@@ -359,6 +360,7 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                 showNewBuildCard = CapabilityUpdatesEngine.shouldShowUpdateCard(userPrefs.lastSeenRegistryVersion),
                 onlineSearchEnabled = userPrefs.onlineSearchEnabled,
                 disabledOptionalKeys = disabledKeys,
+                accessibilityEnabled = accessibilityConnected,
                 onDismissNewBuildCard = { viewModel.dismissNewCapabilitiesCard() },
                 onRunHealthCheck = { viewModel.runCapabilityHealthCheck() },
                 onToggleOptionalCap = { key, enabled -> viewModel.toggleOptionalCap(key, enabled) },

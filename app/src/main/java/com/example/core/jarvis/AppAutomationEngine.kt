@@ -80,42 +80,123 @@ object AppAutomationEngine {
         "পাসওয়ার্ড", "ওটিপি", "পিন নম্বর", "ব্যাংক",
     )
 
-    /** Parses natural EN/Bangla/Banglish automation requests into an approval-gated plan. */
+    /**
+     * Detects compound commands like "open Facebook and write a Facebook post good evening"
+     * so DeterministicRouter never passes the whole sentence to the app launcher lookup.
+     */
+    fun isCompoundAppTask(rawInput: String): Boolean {
+        val text = rawInput.trim()
+        if (text.isBlank()) return false
+        if (matchAutomationRequest(text) != null) return true
+        return Regex(
+            "^(?:open|launch|start)\\s+[a-z0-9._-]+\\s+(?:and|then)\\s+(?:write|post|create|make|draft|send|message|type|search|find|play)\\b.+",
+            RegexOption.IGNORE_CASE,
+        ).matches(text)
+    }
+
+    /** Parses natural EN/Bangla/Banglish automation requests (including compound "open X and ...") into an approval-gated plan. */
     fun matchAutomationRequest(rawInput: String): AutomationPlan? {
         val text = rawInput.trim()
         if (text.isBlank()) return null
 
-        // 1. Facebook Post: "post on facebook: Hello" / "facebook post Hello"
+        // 0. Compound Facebook post:
+        //    "open Facebook and write a Facebook post good evening"
+        //    "open fb and post: good evening"
+        //    "write a facebook post saying good evening"
+        Regex(
+            "^(?:(?:open|launch|start)\\s+(?:facebook|fb)\\s+(?:and|then|,)?\\s*)?(?:write|create|make|draft|post|type)\\s+(?:a\\s+)?(?:facebook|fb)?\\s*(?:post|status)(?:\\s+(?:saying|with|that|as))?[:\\s-]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val draft = cleanDraft(m.groupValues[1])
+            if (draft.isNotBlank()) return buildFacebookPostPlan(draft)
+        }
+        Regex(
+            "^(?:open|launch|start)\\s+(?:facebook|fb)\\s+(?:and|then|,)?\\s*(?:post|write|share)(?:\\s+(?:saying|that))?[:\\s-]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val draft = cleanDraft(m.groupValues[1])
+            if (draft.isNotBlank()) return buildFacebookPostPlan(draft)
+        }
+
+        // 1. Direct Facebook Post: "post on facebook: Hello" / "facebook post Hello"
         Regex("^(?:post\\s+on\\s+facebook|facebook\\s+post|fb\\s+post)[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
             .find(text)?.let { m ->
-                val draft = m.groupValues[1].trim()
+                val draft = cleanDraft(m.groupValues[1])
                 if (draft.isNotBlank()) return buildFacebookPostPlan(draft)
             }
 
-        // 2. WhatsApp draft: "whatsapp draft to Rahim: Hi" / "draft whatsapp Hi"
+        // 2. Compound & direct WhatsApp draft/message:
+        //    "open WhatsApp and send message to Rahim: Hi"
+        //    "open WhatsApp and write hi to Rahim"
+        //    "whatsapp draft to Rahim: Hi"
+        Regex(
+            "^(?:open|launch|start)\\s+whatsapp\\s+(?:and|then|,)?\\s*(?:write|send|draft|message|type)(?:\\s+(?:a\\s+)?(?:message|msg|draft|text))?(?:\\s+to\\s+([^:,-]+))?[:\\s-]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val recipient = m.groupValues[1].trim().ifBlank { "selected chat" }
+            val draft = cleanDraft(m.groupValues[2])
+            if (draft.isNotBlank()) return buildMessageDraftPlan(AutomationApp.WHATSAPP, recipient, draft)
+        }
         Regex("^(?:whatsapp\\s+(?:draft|message)|draft\\s+whatsapp)(?:\\s+to\\s+([^:]+))?[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
             .find(text)?.let { m ->
                 val recipient = m.groupValues[1].trim().ifBlank { "selected chat" }
-                val draft = m.groupValues[2].trim()
+                val draft = cleanDraft(m.groupValues[2])
                 if (draft.isNotBlank()) return buildMessageDraftPlan(AutomationApp.WHATSAPP, recipient, draft)
             }
 
-        // 3. Messenger draft: "messenger draft to Karim: Hello"
+        // 3. Compound & direct Messenger draft/message:
+        Regex(
+            "^(?:open|launch|start)\\s+messenger\\s+(?:and|then|,)?\\s*(?:write|send|draft|message|type)(?:\\s+(?:a\\s+)?(?:message|msg|draft|text))?(?:\\s+to\\s+([^:,-]+))?[:\\s-]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val recipient = m.groupValues[1].trim().ifBlank { "selected chat" }
+            val draft = cleanDraft(m.groupValues[2])
+            if (draft.isNotBlank()) return buildMessageDraftPlan(AutomationApp.MESSENGER, recipient, draft)
+        }
         Regex("^(?:messenger\\s+(?:draft|message)|draft\\s+messenger)(?:\\s+to\\s+([^:]+))?[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
             .find(text)?.let { m ->
                 val recipient = m.groupValues[1].trim().ifBlank { "selected chat" }
-                val draft = m.groupValues[2].trim()
+                val draft = cleanDraft(m.groupValues[2])
                 if (draft.isNotBlank()) return buildMessageDraftPlan(AutomationApp.MESSENGER, recipient, draft)
             }
 
-        // 4. YouTube search/play: "youtube search lofi" / "play on youtube lofi"
+        // 4. Compound & direct YouTube search/play:
+        Regex(
+            "^(?:open|launch|start)\\s+youtube\\s+(?:and|then|,)?\\s*(?:search|find|play)(?:\\s+for)?[:\\s-]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val q = cleanDraft(m.groupValues[1])
+            if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
+        }
         Regex("^(?:youtube\\s+(?:search|play)|play\\s+on\\s+youtube)[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
             .find(text)?.let { m ->
-                val q = m.groupValues[1].trim()
+                val q = cleanDraft(m.groupValues[1])
                 if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
             }
 
         return null
+    }
+
+    private fun cleanDraft(raw: String): String =
+        raw.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+
+    fun buildEnableInstructions(
+        app: AutomationApp,
+        accessibilityEnabled: Boolean,
+        overlayEnabled: Boolean,
+    ): String = buildString {
+        val accState = if (accessibilityEnabled) "ON" else "OFF"
+        val ovState = if (overlayEnabled) "ON" else "OFF"
+        appendLine("Permissions status: Accessibility=$accState · STOP Overlay=$ovState")
+        appendLine("To let Jarvis prepare this inside ${app.displayName} (never auto-posts):")
+        if (!accessibilityEnabled) {
+            appendLine("1. Tap 'Open Automation' below.")
+            appendLine("2. Tap 'Enable Accessibility' → turn ON 'GHOST//WORKER Automation'.")
+        }
+        if (!overlayEnabled) {
+            appendLine("${if (!accessibilityEnabled) "3" else "1"}. (Optional) Enable STOP Overlay for quick emergency halt.")
+        }
+        append("Then return to review and approve the exact draft (0 taps performed so far).")
     }
 
     fun buildFacebookPostPlan(draftText: String): AutomationPlan {

@@ -7,16 +7,19 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.jarvis.AppAutomationEngine
 import com.example.core.jarvis.AutomationApp
+import com.example.core.jarvis.CapabilityRegistry
 import com.example.core.jarvis.CapabilityStatus
 import com.example.core.jarvis.CapabilityUpdatesEngine
 import com.example.core.jarvis.ChatRouteType
 import com.example.core.jarvis.ChatRouter
 import com.example.core.jarvis.DeterministicRouter
+import com.example.core.jarvis.IdentityCore
 import com.example.core.jarvis.SandboxTerminalRunner
 import com.example.core.jarvis.ScreenNodeSnapshot
 import com.example.core.jarvis.ThinkingMode
 import com.example.core.jarvis.ThinkingSystem
 import com.example.data.local.database.GhostDatabase
+import com.example.domain.model.JarvisToolRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -267,5 +270,126 @@ class V2FinalUpgradeTest {
             helper.close()
             dbFile.delete()
         }
+    }
+
+    @Test
+    fun deviceFix1_compoundAppTaskRoutesBeforeOpenAppAndSimpleOpenStillLaunches() {
+        val fbCmd = "open Facebook and write a Facebook post good evening"
+        val fbRoute = ChatRouter.classify(fbCmd)
+        assertEquals(ChatRouteType.APP_AUTOMATION, fbRoute.type)
+        assertTrue(AppAutomationEngine.isCompoundAppTask(fbCmd))
+        assertEquals(null, DeterministicRouter.route(fbCmd))
+
+        val fbPlan = AppAutomationEngine.matchAutomationRequest(fbCmd)!!
+        assertEquals(AutomationApp.FACEBOOK, fbPlan.targetApp)
+        assertEquals("good evening", fbPlan.draftText)
+
+        val instructions = AppAutomationEngine.buildEnableInstructions(
+            app = AutomationApp.FACEBOOK,
+            accessibilityEnabled = false,
+            overlayEnabled = false,
+        )
+        assertTrue(instructions.contains("Accessibility=OFF"))
+        assertTrue(instructions.contains("Enable Accessibility"))
+        assertTrue(instructions.contains("STOP Overlay"))
+
+        // Other compound tasks
+        val waPlan = AppAutomationEngine.matchAutomationRequest("open WhatsApp and send message to Rahim: Salam")!!
+        assertEquals(AutomationApp.WHATSAPP, waPlan.targetApp)
+        assertEquals("Rahim", waPlan.queryText)
+        assertEquals("Salam", waPlan.draftText)
+
+        val ytPlan = AppAutomationEngine.matchAutomationRequest("open YouTube and search lofi music")!!
+        assertEquals(AutomationApp.YOUTUBE, ytPlan.targetApp)
+        assertEquals("lofi music", ytPlan.queryText)
+
+        // Simple open command still routes to launcher open_app
+        val simpleOpen = ChatRouter.classify("open Facebook")
+        assertEquals(ChatRouteType.DETERMINISTIC, simpleOpen.type)
+        assertEquals("open_app", simpleOpen.deterministicRoute?.tool)
+        assertEquals("Facebook", simpleOpen.deterministicRoute?.arg)
+    }
+
+    @Test
+    fun deviceFix2_fullNameSavesOwnerFullNameAndWhoAmIRecallsIt() {
+        val saveRoute = ChatRouter.classify("my full name is Ismail Ibna Ratul")
+        assertEquals(ChatRouteType.MEMORY, saveRoute.type)
+        assertEquals("save_owner_full_name", saveRoute.reason)
+        assertEquals("owner_full_name", saveRoute.memorySaveKey)
+        assertEquals("Ismail Ibna Ratul", saveRoute.memorySaveValue)
+
+        val recallFull = ChatRouter.classify("what is my full name")
+        assertEquals(ChatRouteType.MEMORY, recallFull.type)
+        assertEquals("recall_owner_name", recallFull.reason)
+
+        val whoAmI = ChatRouter.classify("who am i")
+        assertEquals(ChatRouteType.MEMORY, whoAmI.type)
+        assertEquals("recall_owner_name", whoAmI.reason)
+        assertEquals("owner_name", whoAmI.deterministicRoute?.arg)
+    }
+
+    @Test
+    fun deviceFix3_brainUpdateAndProgrammingRouteDeterministically() {
+        val updateBrain = ChatRouter.classify("update your brain")
+        assertEquals(ChatRouteType.IDENTITY, updateBrain.type)
+        assertEquals("identity:identity_brain_update", updateBrain.reason)
+
+        val howUpdate = ChatRouter.classify("how to update brain")
+        assertEquals(ChatRouteType.IDENTITY, howUpdate.type)
+        assertEquals("identity:identity_brain_update", howUpdate.reason)
+
+        val brainAns = IdentityCore.matchIdentityOrSelfQuery("how to update brain")!!
+        assertTrue(brainAns.body.contains("Qwen2.5-1.5B"))
+        assertTrue(brainAns.body.contains("GGUF"))
+        assertTrue(brainAns.body.contains("Lane A"))
+        assertTrue(brainAns.body.contains("Lane B"))
+
+        val progRoute = ChatRouter.classify("what is your programming")
+        assertEquals(ChatRouteType.IDENTITY, progRoute.type)
+        assertEquals("identity:identity_programming", progRoute.reason)
+
+        val progAns = IdentityCore.matchIdentityOrSelfQuery("what is your programming")!!
+        assertTrue(progAns.body.contains("Kotlin"))
+        assertTrue(progAns.body.contains("Compose"))
+        assertTrue(progAns.body.contains("llama.cpp"))
+        assertTrue(progAns.body.contains("IdentityCore"))
+    }
+
+    @Test
+    fun deviceFix4_capabilityRegistryAndHealthCheckMatchLiveTogglesAndToolCounts() {
+        // Offline + Accessibility OFF
+        val offOverview = CapabilityRegistry.buildOverviewAnswer("en", onlineModeEnabled = false, accessibilityEnabled = false)
+        assertTrue(offOverview.title.contains("v3"))
+        assertTrue(offOverview.body.contains("App Automation (NEEDS PERMISSION"))
+        assertTrue(offOverview.body.contains("Online Search=OFF"))
+        assertTrue(offOverview.citation.contains("${JarvisToolRegistry.activeTools(false).size} tools"))
+
+        val offHealth = CapabilityUpdatesEngine.runHealthCheck(
+            onlineModeEnabled = false,
+            hasStorageAccess = true,
+            hasMicPermission = true,
+            registeredToolNames = JarvisToolRegistry.toolNames,
+            accessibilityEnabled = false,
+        )
+        assertEquals(CapabilityStatus.NEEDS_PERMISSION, offHealth.capabilities.first { it.id == "app_automation" }.status)
+        assertEquals(CapabilityStatus.NEEDS_ONLINE, offHealth.capabilities.first { it.id == "online_search" }.status)
+        assertTrue(offHealth.summary.contains("${JarvisToolRegistry.activeTools(false).size} active tools"))
+
+        // Online + Accessibility ON
+        val onOverview = CapabilityRegistry.buildOverviewAnswer("en", onlineModeEnabled = true, accessibilityEnabled = true)
+        assertTrue(onOverview.body.contains("App Automation (ACTIVE"))
+        assertTrue(onOverview.body.contains("Online Search=ON"))
+        assertTrue(onOverview.citation.contains("${JarvisToolRegistry.activeTools(true).size} tools"))
+
+        val onHealth = CapabilityUpdatesEngine.runHealthCheck(
+            onlineModeEnabled = true,
+            hasStorageAccess = true,
+            hasMicPermission = true,
+            registeredToolNames = JarvisToolRegistry.toolNames,
+            accessibilityEnabled = true,
+        )
+        assertEquals(CapabilityStatus.WORKING, onHealth.capabilities.first { it.id == "app_automation" }.status)
+        assertEquals(CapabilityStatus.WORKING, onHealth.capabilities.first { it.id == "online_search" }.status)
+        assertTrue(onHealth.summary.contains("${JarvisToolRegistry.activeTools(true).size} active tools"))
     }
 }

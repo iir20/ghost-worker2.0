@@ -75,6 +75,7 @@ object CapabilityUpdatesEngine {
         hasMicPermission: Boolean = true,
         disabledOptionalKeys: Set<String> = emptySet(),
         brokenIds: Set<String> = emptySet(),
+        accessibilityEnabled: Boolean = false,
     ): List<VersionedCapability> {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         fun optStatus(base: CapabilityStatus, optKey: String?): CapabilityStatus {
@@ -219,14 +220,14 @@ object CapabilityUpdatesEngine {
                 nameEn = "App Automation (Approval-Gated)",
                 nameBn = "অ্যাপ অটোমেশন (অনুমোদনসহ)",
                 description = "Owner-enabled Accessibility & STOP overlay for Facebook posts, WhatsApp/Messenger drafts, and YouTube search with sensitive-screen auto-stop.",
-                routePhrases = listOf("post on facebook: ...", "whatsapp draft to ...", "youtube search ...", "open automation"),
-                tool = null,
+                routePhrases = listOf("open Facebook and write a Facebook post ...", "post on facebook: ...", "whatsapp draft to ...", "youtube search ...", "open automation"),
+                tool = "app_automation",
                 guardianLevel = "L3/L4",
                 permissionNeeded = "Accessibility Service + optional Overlay",
                 version = 3,
-                status = if ("accessibility" in disabledOptionalKeys) CapabilityStatus.NEEDS_PERMISSION else CapabilityStatus.NEEDS_PERMISSION,
+                status = if (accessibilityEnabled && "accessibility" !in disabledOptionalKeys) CapabilityStatus.WORKING else CapabilityStatus.NEEDS_PERMISSION,
                 lastVerifiedDate = today,
-                evidenceType = "UNIT TEST (on-device toggle pending)",
+                evidenceType = if (accessibilityEnabled) "ON-DEVICE (service connected)" else "UNIT TEST (Accessibility OFF)",
                 optionalToggleKey = "accessibility",
             ),
             VersionedCapability(
@@ -256,12 +257,14 @@ object CapabilityUpdatesEngine {
         hasMicPermission: Boolean,
         registeredToolNames: Set<String>,
         disabledOptionalKeys: Set<String> = emptySet(),
+        accessibilityEnabled: Boolean = false,
     ): CapabilityHealthReport {
         val checked = baseRegistry(
             onlineModeEnabled = onlineModeEnabled,
             hasStorageAccess = hasStorageAccess,
             hasMicPermission = hasMicPermission,
             disabledOptionalKeys = disabledOptionalKeys,
+            accessibilityEnabled = accessibilityEnabled,
         ).map { cap ->
             val toolMissing = cap.tool != null && cap.tool !in registeredToolNames && cap.status == CapabilityStatus.WORKING
             if (toolMissing) cap.copy(status = CapabilityStatus.BROKEN, evidenceType = "SELF-TEST FAILED (missing tool)")
@@ -270,7 +273,8 @@ object CapabilityUpdatesEngine {
         val working = checked.count { it.status == CapabilityStatus.WORKING }
         val needsAction = checked.count { it.status == CapabilityStatus.NEEDS_PERMISSION || it.status == CapabilityStatus.NEEDS_ONLINE }
         val broken = checked.count { it.status == CapabilityStatus.BROKEN }
-        val summary = "Health check: $working working · $needsAction need action/opt-in · $broken broken."
+        val activeTools = com.example.domain.model.JarvisToolRegistry.activeTools(onlineModeEnabled).size
+        val summary = "Registry v$CURRENT_REGISTRY_VERSION · $working working · $needsAction need action/opt-in · $broken broken · $activeTools active tools."
         return CapabilityHealthReport(
             checkedAt = System.currentTimeMillis(),
             capabilities = checked,

@@ -864,6 +864,7 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
             "open_capabilities" -> openJarvisOverlay(JarvisOverlay.CAPABILITIES)
             "open_thoughts" -> openJarvisOverlay(JarvisOverlay.THOUGHTS)
             "open_automation" -> openJarvisOverlay(JarvisOverlay.AUTOMATION)
+            "open_model_setup" -> openModelSetup()
             "open_settings" -> selectTab(GhostTab.SETTINGS)
             "open_files" -> selectTab(GhostTab.FILES)
             "ask_about_me" -> submitCommand("what do you know about me")
@@ -1154,6 +1155,7 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
                 hasMicPermission = true,
                 registeredToolNames = com.example.domain.model.JarvisToolRegistry.toolNames,
                 disabledOptionalKeys = disabled,
+                accessibilityEnabled = com.example.core.jarvis.GhostAccessibilityService.connected.value,
             )
             _capabilityHealthReport.value = report
         }

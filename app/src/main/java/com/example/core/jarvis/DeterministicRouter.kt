@@ -122,18 +122,20 @@ object DeterministicRouter {
             return DeterministicRoute("torch", "toggle", matchedLanguage = lang)
         }
 
-        // 2. Open installed app
-        val openEn = Regex("^(?:open|launch|start)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
-        if (openEn != null) {
-            val app = openEn.groupValues[1].trim().removeSuffix(".")
-            if (app.isNotBlank() && !containsAny(app.lowercase(Locale.US), "model", "brain", "files", "download", "downloads", "folder", "terminal")) {
-                return DeterministicRoute("open_app", app, matchedLanguage = lang)
+        // 2. Open installed app (skip compound app-task phrases which belong to APP_AUTOMATION)
+        if (!AppAutomationEngine.isCompoundAppTask(text)) {
+            val openEn = Regex("^(?:open|launch|start)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+            if (openEn != null) {
+                val app = openEn.groupValues[1].trim().removeSuffix(".")
+                if (app.isNotBlank() && !containsAny(app.lowercase(Locale.US), "model", "brain", "files", "download", "downloads", "folder", "terminal", "automation")) {
+                    return DeterministicRoute("open_app", app, matchedLanguage = lang)
+                }
             }
-        }
-        val openBn = Regex("^(.+?)\\s+(?:খোলো|খুলে দাও|ওপেন করো|kholo|open koro)$", RegexOption.IGNORE_CASE).find(text)
-        if (openBn != null) {
-            val app = openBn.groupValues[1].trim()
-            if (app.isNotBlank()) return DeterministicRoute("open_app", app, matchedLanguage = lang)
+            val openBn = Regex("^(.+?)\\s+(?:খোলো|খুলে দাও|ওপেন করো|kholo|open koro)$", RegexOption.IGNORE_CASE).find(text)
+            if (openBn != null) {
+                val app = openBn.groupValues[1].trim()
+                if (app.isNotBlank()) return DeterministicRoute("open_app", app, matchedLanguage = lang)
+            }
         }
 
         // 3. Alarm & Timer

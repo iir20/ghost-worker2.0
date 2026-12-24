@@ -88,6 +88,81 @@ object IdentityCore {
             return CapabilityAnswer("identity_creator", "IDENTITY // CREATOR", body, "IdentityCore (Verified)", isIdentity = true)
         }
 
+        // 1b. Update brain / how to update brain (deterministic SELF-EXPLAIN)
+        if (containsAny(
+                lower,
+                "update your brain", "update brain", "upgrade your brain", "upgrade brain",
+                "how to update brain", "how to update your brain", "how do i update your brain",
+                "how can i update your brain", "change your brain", "replace your brain",
+                "new brain", "bigger brain", "brain update", "update model", "upgrade model",
+                "ব্রেইন আপডেট", "মডেল আপডেট",
+            )
+        ) {
+            val body = when (lang) {
+                "bn" -> "আমার ব্রেইন হলো লোকাল $MODEL_NAME ($MODEL_QUANT), যা $ENGINE_NAME দিয়ে চলে। এটি আপডেট করার ৩টি বাস্তব উপায় আছে:\n" +
+                    "১. নতুন/বড় GGUF মডেল: Model Setup থেকে নতুন বা বড় কোয়ান্টাইজড GGUF ফাইল ইমপোর্ট করুন (ফোনের RAM/তাপমাত্রা সাপেক্ষে)।\n" +
+                    "২. Lane A (APK ছাড়াই): Skills, প্রম্পট ও রুট আপডেট — ডিফ + স্যান্ডবক্স টেস্ট + আপনার Approve + Rollback সহ।\n" +
+                    "৩. Lane B (কোর কোড): কোড প্যাচ → GitHub Actions CI বিল্ড → আপনার ম্যানুয়াল APK ইনস্টল (কখনো চুপিসারে হয় না)।"
+                "banglish" -> "Amar brain holo local $MODEL_NAME ($MODEL_QUANT), $ENGINE_NAME diye chole. Update korar 3ta real path:\n" +
+                    "1. Bigger/new GGUF model: Model Setup theke notun GGUF import koro (RAM/thermal bujhe).\n" +
+                    "2. Lane A (no APK rebuild): skills, prompts, routes — diff + test + tomar Approve + rollback.\n" +
+                    "3. Lane B (core code): patch → CI build → tomar install (silent rewrite kokhono na)."
+                else -> "My brain is the local $MODEL_NAME ($MODEL_QUANT) model running via $ENGINE_NAME. There are 3 real ways to update it:\n" +
+                    "1. Bigger / new GGUF model: import a newer or larger GGUF file in Model Setup (stays local; bounded by RAM & thermals).\n" +
+                    "2. Lane A (no APK rebuild): approve new skills, prompts, and routes with unified diffs, sandbox tests, and rollback.\n" +
+                    "3. Lane B (core code): code patch → GitHub Actions CI build → owner APK install (never silent self-rewrite)."
+            }
+            return CapabilityAnswer(
+                capabilityId = "identity_brain_update",
+                title = "SELF-EXPLAIN // BRAIN UPDATE PATHS",
+                body = body,
+                citation = "IdentityCore (Local GGUF + Lane A/B)",
+                actions = listOf(
+                    CapabilityActionButton("Open Model Setup", "open_model_setup"),
+                    CapabilityActionButton("Open Skills", "open_skills"),
+                ),
+                isIdentity = true,
+            )
+        }
+
+        // 1c. Programming / code stack / architecture (deterministic SELF-EXPLAIN)
+        if (containsAny(
+                lower,
+                "what is your programming", "whats your programming", "what's your programming",
+                "your programming", "how are you programmed", "what language are you written",
+                "what programming language", "which programming language", "your architecture",
+                "what is your architecture", "your code stack", "tech stack", "how are you coded",
+                "built with what", "tomar programming", "তোমার প্রোগ্রামিং", "কোন ভাষায় তৈরি",
+                "কোন ভাষায় তৈরি",
+            )
+        ) {
+            val body = when (lang) {
+                "bn" -> "$APP_NAME v$appVersion-এর প্রোগ্রামিং ও আর্কিটেকচার:\n" +
+                    "• অ্যাপ ও UI: Kotlin + Jetpack Compose (Material 3), MVVM/StateFlow, Room SQLite ও DataStore।\n" +
+                    "• লোকাল AI ইঞ্জিন: C++ $ENGINE_NAME (ARM64 JNI ব্রিজ ghost_llama_jni.cpp) দিয়ে $MODEL_NAME ($MODEL_QUANT) চলে।\n" +
+                    "• কোর মডিউল: IdentityCore, CapabilityRegistry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}, ThinkingSystem (FAST/THINK/DEEP_THINK + Critic), ActionGrounding, AppAutomationEngine ও GuardianSecurity (L0–L4)।"
+                "banglish" -> "$APP_NAME v$appVersion er programming o architecture:\n" +
+                    "• App & UI: Kotlin + Jetpack Compose (M3), MVVM/StateFlow, Room SQLite, DataStore.\n" +
+                    "• Native AI engine: C++ $ENGINE_NAME (ARM64 JNI ghost_llama_jni.cpp) diye $MODEL_NAME ($MODEL_QUANT).\n" +
+                    "• Core modules: IdentityCore, CapabilityRegistry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}, ThinkingSystem (FAST/THINK/DEEP_THINK + Critic), ActionGrounding, AppAutomationEngine, GuardianSecurity (L0–L4)."
+                else -> "$APP_NAME v$appVersion programming & architecture:\n" +
+                    "• App & UI: Kotlin + Jetpack Compose (Material 3), MVVM + StateFlow, local Room SQLite, DataStore.\n" +
+                    "• Native AI Engine: C++ $ENGINE_NAME (ARM64 JNI bridge `ghost_llama_jni.cpp` / `libghost_llama.so`) running $MODEL_NAME ($MODEL_QUANT).\n" +
+                    "• Core Architecture: IdentityCore (single source of truth), CapabilityRegistry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}, ThinkingSystem (FAST/THINK/DEEP_THINK + Critic Pass), ActionGrounding (honesty guards), AppAutomationEngine (Accessibility + STOP + sensitive guard), and GuardianSecurity (L0–L4 approval gates)."
+            }
+            return CapabilityAnswer(
+                capabilityId = "identity_programming",
+                title = "SELF-EXPLAIN // PROGRAMMING & ARCHITECTURE",
+                body = body,
+                citation = "IdentityCore (Kotlin/Compose + llama.cpp)",
+                actions = listOf(
+                    CapabilityActionButton("Open Capabilities", "open_capabilities"),
+                    CapabilityActionButton("Open Thoughts", "open_thoughts"),
+                ),
+                isIdentity = true,
+            )
+        }
+
         // 2. Model / brain / training origin
         if (containsAny(
                 lower,

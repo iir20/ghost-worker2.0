@@ -41,22 +41,36 @@ object CapabilityRegistry {
         CapabilityEntry("file_organize", "File Intelligence & Organize", "Authorizes folders via SAF, auto-organize plans, Storage X-ray, smart rename preview, music language playlists, APK finder, zip/unzip with approval+receipt.", true, requiredTool = "storage_xray"),
         CapabilityEntry("duplicates", "SHA-256 Duplicate Detection", "Finds exact duplicate files by hash and queues L4 double-confirmed delete proposals.", true, requiredTool = "duplicate_report"),
         CapabilityEntry("terminal", "Sandbox Terminal", "Runs allow-listed read/inspection commands inside app sandbox (no root); queues mutating commands for approval.", true, requiredTool = "terminal_command"),
+        CapabilityEntry("app_automation", "App Automation (Approval-Gated)", "Owner-enabled Accessibility & STOP overlay for Facebook posts, WhatsApp/Messenger drafts, and YouTube search with sensitive-screen auto-stop.", true, status = "NEEDS_PERMISSION", requiredTool = "app_automation"),
         CapabilityEntry("self_improve", "Approval-Gated Self-Improvement", "Reflects on logs & blocked claims, drafts Lane A skill edits with unified diffs & sandbox tests, rollback supported. Never silently rewrites core code.", true, requiredTool = "propose_skill_edit"),
         CapabilityEntry("voice", "Voice (TTS + Push-to-Talk STT)", "Reads replies aloud with Android TTS and accepts push-to-talk STT when on-device recognition is available.", false),
         CapabilityEntry("web_search", "Opt-In Online Search", "Owner-controlled Online Search toggle (OFF by default). Real keyless providers + optional encrypted API key, citations, ONLINE SOURCE label.", false, requiredTool = "web_search"),
     )
 
-    /** Dynamically derives live capabilities strictly from real registered tools. */
-    fun capabilities(onlineModeEnabled: Boolean = false): List<CapabilityEntry> {
+    /** Dynamically derives live capabilities strictly from real registered tools and live permissions. */
+    fun capabilities(
+        onlineModeEnabled: Boolean = false,
+        accessibilityEnabled: Boolean = false,
+    ): List<CapabilityEntry> {
         val activeTools = JarvisToolRegistry.activeTools(onlineModeEnabled).map { it.name }.toSet()
-        return baseDefinitions.filter { entry ->
-            entry.requiredTool == null || entry.requiredTool in activeTools
-        }
+        return baseDefinitions
+            .filter { entry -> entry.requiredTool == null || entry.requiredTool in activeTools }
+            .map { entry ->
+                when (entry.id) {
+                    "app_automation" -> entry.copy(
+                        status = if (accessibilityEnabled) "ACTIVE" else "NEEDS_PERMISSION",
+                    )
+                    "web_search" -> entry.copy(
+                        status = if (onlineModeEnabled) "ACTIVE" else "NEEDS_ONLINE",
+                    )
+                    else -> entry
+                }
+            }
     }
 
-    /** Backwards-compatible default snapshot (offline mode). */
+    /** Backwards-compatible default snapshot (offline mode, Accessibility OFF). */
     val capabilities: List<CapabilityEntry>
-        get() = capabilities(onlineModeEnabled = false)
+        get() = capabilities(onlineModeEnabled = false, accessibilityEnabled = false)
 
     fun matchIdentityOrCreator(
         rawInput: String,
@@ -207,6 +221,7 @@ object CapabilityRegistry {
         onlineModeEnabled: Boolean = false,
         skillCount: Int = SkillEngine.starterSkills().size,
         ownerName: String? = null,
+        accessibilityEnabled: Boolean = false,
     ): CapabilityAnswer? {
         val text = rawInput.trim()
         if (text.isBlank()) return null
@@ -412,7 +427,22 @@ object CapabilityRegistry {
             "features", "help",
         )
         if (asksGeneral) {
-            return buildOverviewAnswer(lang, onlineModeEnabled, skillCount)
+            return buildOverviewAnswer(lang, onlineModeEnabled, skillCount, accessibilityEnabled)
+        }
+
+        // 9. App automation capability check
+        if (containsAny(lower, "can you automate", "app automation", "facebook post", "control apps", "accessibility")) {
+            val statusWord = if (accessibilityEnabled) "ACTIVE (Accessibility ON)" else "NEEDS PERMISSION (Accessibility OFF)"
+            val body = "App Automation status: $statusWord.\n" +
+                "Supports approval-gated Facebook posts, WhatsApp/Messenger drafts, and YouTube search with STOP overlay and sensitive-screen auto-stop (password/OTP/PIN/banking). Enable Accessibility in the Automation screen to run live screen steps."
+            return CapabilityAnswer(
+                capabilityId = "app_automation",
+                title = "CAPABILITY // APP AUTOMATION",
+                body = body,
+                citation = "CapabilityRegistry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION} (AppAutomationEngine)",
+                actionTool = "open_automation",
+                actions = listOf(CapabilityActionButton("Open Automation", "open_automation")),
+            )
         }
 
         return null
@@ -422,8 +452,16 @@ object CapabilityRegistry {
         lang: String,
         onlineModeEnabled: Boolean = false,
         skillCount: Int = SkillEngine.starterSkills().size,
+        accessibilityEnabled: Boolean = false,
     ): CapabilityAnswer {
-        val activeCaps = capabilities(onlineModeEnabled)
+        val activeCaps = capabilities(onlineModeEnabled, accessibilityEnabled)
+        val readyModules = activeCaps.count { it.status == "ACTIVE" }
+        val activeToolsCount = JarvisToolRegistry.activeTools(onlineModeEnabled).size
+        val autoLineEn = if (accessibilityEnabled) {
+            "• App Automation (ACTIVE — Accessibility ON): approval-gated FB post, WA/MS drafts, YT search + STOP guard"
+        } else {
+            "• App Automation (NEEDS PERMISSION — Accessibility OFF): enable in Automation panel for FB/WA/MS/YT plans"
+        }
         val onlineLineEn = if (onlineModeEnabled) {
             "• Online web search (ON): cited results labeled ONLINE SOURCE"
         } else {
@@ -431,13 +469,15 @@ object CapabilityRegistry {
         }
         val body = when (lang) {
             "bn" -> buildString {
-                appendLine("আমি Jarvis (GHOST//WORKER)। আমি যা করতে পারি:")
+                appendLine("আমি Jarvis (GHOST//WORKER · Registry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION})। আমি যা করতে পারি:")
                 appendLine("• অফলাইন লোকাল চ্যাট (Qwen2.5-1.5B) ও কনফার্মড মেমোরি")
                 appendLine("• ডিভাইস তথ্য (মডেল, তারিখ, সময়, বাংলা তারিখ, ব্যাটারি হেলথ, স্টোরেজ, RAM, সেন্সর, নামাজের সময়)")
                 appendLine("• টর্চ/SOS, অ্যাপ খোলা, অ্যালার্ম, টাইমার, রিমাইন্ডার")
                 appendLine("• নোট, টু-ডু, খরচ হিসাব (৳), হ্যাবিট, ক্যালকুলেটর ও ক্লিপবোর্ড")
                 appendLine("• ফাইল ইন্টেলিজেন্স: Storage X-ray, স্মার্ট রিনেম প্রিভিউ, ডুপ্লিকেট, ভাষা-ভিত্তিক গান, APK ফাইন্ডার (অনুমোদন+রিসিট)")
                 appendLine("• Sandbox Terminal ও $skillCount টি স্কিল (প্রপোজাল + অ্যাপ্রুভাল + রোলব্যাক)")
+                appendLine("• অ্যাপ অটোমেশন: ${if (accessibilityEnabled) "চালু (Accessibility ON)" else "অনুমতি প্রয়োজন (Accessibility OFF)"}")
+                appendLine("• অনলাইন সার্চ: ${if (onlineModeEnabled) "চালু (ON)" else "বন্ধ (OFF)"}")
                 appendLine("• ভয়েস TTS ও পুশ-টু-টক (ডিভাইস সাপেক্ষ)")
                 appendLine()
                 append("যা পারি না: ")
@@ -445,13 +485,15 @@ object CapabilityRegistry {
                 append("স্মার্ট-হোম কন্ট্রোল, অনুমতি ছাড়া কল/মেসেজ বা সাইলেন্ট সেল্ফ-রিরাইট।")
             }
             "banglish" -> buildString {
-                appendLine("Ami Jarvis (GHOST//WORKER). Ja korte pari:")
+                appendLine("Ami Jarvis (GHOST//WORKER · Registry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}). Ja korte pari:")
                 appendLine("• Offline local chat (Qwen2.5-1.5B) & confirmed memory")
                 appendLine("• Device facts: model, date/time, Bangla date, prayer times, battery, RAM, storage, sensors")
                 appendLine("• Torch/SOS, open apps, alarm, timer, reminders")
                 appendLine("• Calculator, units, notes, todo, expense tracker (taka), habits, clipboard")
                 appendLine("• File intelligence: organize (approval+receipt), Storage X-ray, smart rename, duplicates, music playlists, APK finder")
                 appendLine("• Sandbox Terminal & $skillCount skills (proposal+approval+rollback)")
+                appendLine("• App Automation: ${if (accessibilityEnabled) "ACTIVE (Accessibility ON)" else "NEEDS PERMISSION (Accessibility OFF)"}")
+                appendLine("• Online Search: ${if (onlineModeEnabled) "ON" else "OFF"}")
                 appendLine("• Voice TTS & push-to-talk STT (device-dependent)")
                 appendLine()
                 append("Ja pari na: ")
@@ -459,15 +501,19 @@ object CapabilityRegistry {
                 append("smart-home control, silent calls/messages, silent self-rewrite.")
             }
             else -> buildString {
-                appendLine("I am Jarvis (GHOST//WORKER). What I CAN do:")
+                appendLine("I am Jarvis (GHOST//WORKER · Registry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}). What I CAN do:")
                 appendLine("• Offline local chat (Qwen2.5-1.5B) & confirmed local memory")
                 appendLine("• Real device facts: model, date/time, Bangla date, prayer times, battery health, storage, RAM, sensors")
                 appendLine("• Torch/SOS, open apps, alarm/timer, local reminders")
                 appendLine("• Productivity: calculator, unit converter, notes, to-do, taka expense tracker, habits, clipboard")
                 appendLine("• File intelligence: SAF organize (approval + receipt), Storage X-ray, smart rename preview, SHA-256 duplicates, music language playlists, APK finder")
                 appendLine("• Sandbox Terminal & $skillCount registered skill(s) (proposal + approval + rollback)")
+                appendLine(autoLineEn)
                 appendLine("• Voice TTS & push-to-talk STT (device-dependent)")
                 if (onlineModeEnabled) appendLine(onlineLineEn)
+                appendLine()
+                append("Live toggles: Online Search=${if (onlineModeEnabled) "ON" else "OFF"} · App Automation=${if (accessibilityEnabled) "ACTIVE" else "NEEDS PERMISSION"}")
+                appendLine()
                 appendLine()
                 append("What I CANNOT do:")
                 if (!onlineModeEnabled) append("\n• Web search / internet browsing (Online Search is OFF in CONFIG)")
@@ -478,13 +524,14 @@ object CapabilityRegistry {
         }
         return CapabilityAnswer(
             capabilityId = "overview",
-            title = "CAPABILITY // REGISTRY",
+            title = "CAPABILITY // REGISTRY v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION}",
             body = body,
-            citation = "CapabilityRegistry (${activeCaps.size} active modules · ${JarvisToolRegistry.activeTools(onlineModeEnabled).size} tools)",
+            citation = "CapabilityRegistry v${CapabilityUpdatesEngine.CURRENT_REGISTRY_VERSION} ($readyModules/${activeCaps.size} modules ready · $activeToolsCount tools)",
             actions = listOf(
+                CapabilityActionButton("Open Automation", "open_automation"),
+                CapabilityActionButton("Open Capabilities", "open_capabilities"),
                 CapabilityActionButton("Open Terminal", "open_terminal"),
                 CapabilityActionButton("Show Skills", "open_skills"),
-                CapabilityActionButton("Propose a skill improvement", "action_propose_skill"),
             ),
         )
     }
