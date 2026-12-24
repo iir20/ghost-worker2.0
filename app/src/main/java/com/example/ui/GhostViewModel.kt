@@ -245,6 +245,7 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
     val lastScreenSummary: StateFlow<List<String>> = GhostAccessibilityService.lastScreenSummary
     val lastSensitiveStop: StateFlow<String?> = GhostAccessibilityService.lastSensitiveStop
     val activeAutomationPlan: StateFlow<AutomationPlan?> = GhostAccessibilityService.activePlan
+    val automationDebugLog: StateFlow<List<String>> = GhostAccessibilityService.debugLog
 
     private val _capabilityHealthReport = MutableStateFlow<CapabilityHealthReport?>(null)
     val capabilityHealthReport: StateFlow<CapabilityHealthReport?> = _capabilityHealthReport.asStateFlow()
@@ -1266,16 +1267,25 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
         }
     }
 
-    fun submitAutomationPlan(plan: AutomationPlan, ownerApproved: Boolean) {
+    fun submitAutomationPlan(plan: AutomationPlan, ownerApproved: Boolean, isFinalConfirm: Boolean = false) {
         viewModelScope.launch {
-            val res = repo.submitAutomationPlan(plan, ownerApproved)
+            val res = repo.submitAutomationPlan(plan, ownerApproved, isFinalConfirm)
             emitToast("${res.targetApp.displayName}: ${res.status}")
         }
+    }
+
+    fun confirmFinalAutomationTap(plan: AutomationPlan) {
+        submitAutomationPlan(plan, ownerApproved = true, isFinalConfirm = true)
     }
 
     fun triggerAutomationEmergencyStop() {
         GhostAccessibilityService.triggerEmergencyStop()
         emitToast("Automation STOPPED immediately.")
+    }
+
+    fun clearAutomationDebugLog() {
+        GhostAccessibilityService.clearDebugLog()
+        emitToast("Automation debug log cleared.")
     }
 
     fun clearAutomationLogs() {

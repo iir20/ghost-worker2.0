@@ -178,10 +178,11 @@ fun BrainScreen(
         }
     }
 
-    LaunchedEffect(commands.size, streamingMessage?.body?.length) {
+    val streamScrollBucket = (streamingMessage?.body?.length ?: 0) / 48
+    LaunchedEffect(commands.size, streamScrollBucket) {
         val totalItems = commands.size + if (streamingMessage != null) 1 else 0
         if (totalItems > 0) {
-            listState.animateScrollToItem(totalItems + 2)
+            listState.scrollToItem(totalItems + 2)
         }
     }
 

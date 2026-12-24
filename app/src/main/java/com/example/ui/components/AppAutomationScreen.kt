@@ -68,10 +68,13 @@ fun AppAutomationScreen(
     screenSummary: List<String>,
     sensitiveStopReason: String?,
     activePlan: AutomationPlan?,
+    debugLog: List<String> = emptyList(),
     policies: List<AppPolicyEntity>,
     logs: List<AutomationLogEntity>,
     onToggleAppPolicy: (AutomationApp, Boolean) -> Unit,
     onSubmitPlan: (AutomationPlan, Boolean) -> Unit,
+    onConfirmFinalTap: (AutomationPlan) -> Unit = {},
+    onClearDebugLog: () -> Unit = {},
     onEmergencyStop: () -> Unit,
     onClearLogs: () -> Unit,
     onClose: () -> Unit,
@@ -121,10 +124,18 @@ fun AppAutomationScreen(
                     Text("OWNER CONTROLS & PRIVACY", style = MaterialTheme.typography.labelLarge, color = SignalCyan)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Strictly local screen reading. Zero silent posts/messages. Auto-stops on password, OTP, PIN, or banking apps.",
+                        "Strictly local screen reading (ignores GHOST//WORKER's own UI). Zero silent posts/messages. Auto-stops on real password inputs, OTP/PIN prompts, or banking apps.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GlyphGrey,
                     )
+                    if (!accessibilityConnected) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Restricted setting fix (Android 13–15): App info > ⋮ (top-right) > Allow restricted settings > Accessibility ON.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SignalAmber,
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -136,6 +147,13 @@ fun AppAutomationScreen(
                             primary = !accessibilityConnected,
                             modifier = Modifier.testTag("automation_open_accessibility"),
                         )
+                        if (!accessibilityConnected) {
+                            GhostActionButton(
+                                label = "APP INFO (RESTRICTED)",
+                                onClick = { GhostAccessibilityService.openAppInfoSettings(context) },
+                                modifier = Modifier.testTag("automation_open_app_info"),
+                            )
+                        }
                         GhostActionButton(
                             label = if (overlayGranted) "OVERLAY ON" else "ENABLE OVERLAY",
                             onClick = { GhostAccessibilityService.openOverlaySettings(context) },
@@ -156,18 +174,60 @@ fun AppAutomationScreen(
 
             if (activePlan != null) {
                 item {
-                    GhostPanel(borderColor = SignalAmber, padding = 12.dp) {
+                    val stateColor = when (activePlan.status) {
+                        AppAutomationEngine.STATE_DONE -> SignalGreen
+                        AppAutomationEngine.STATE_FAILED, "STOPPED_SENSITIVE", "STOPPED_OWNER", "DENIED_APP" -> SignalRed
+                        else -> SignalAmber
+                    }
+                    GhostPanel(borderColor = stateColor, padding = 12.dp) {
                         SectionHeader(title = "ACTIVE PLAN", meta = activePlan.status)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Flow: APPROVED → LAUNCHING → FINDING_NODE → TYPING → WAIT_APPROVAL → DONE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SignalCyan,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(activePlan.taskTitle, style = MaterialTheme.typography.labelLarge, color = GlyphWhite)
                         Text(activePlan.receiptSummary, style = MaterialTheme.typography.bodySmall, color = GlyphGrey)
                         Spacer(Modifier.height(6.dp))
                         activePlan.steps.forEach { s ->
                             Text(
-                                "${s.index}. [${s.status.name}] ${s.targetLabel}",
+                                "${s.index}. [${s.status.name}] ${s.targetLabel}${if (s.note.isNotBlank()) " — ${s.note}" else ""}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (s.requiresApproval) SignalAmber else GlyphDim,
                             )
+                        }
+                        if (activePlan.status == AppAutomationEngine.STATE_WAIT_APPROVAL) {
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GhostActionButton(
+                                    label = if (activePlan.targetApp == AutomationApp.FACEBOOK) "APPROVE & TAP POST" else "APPROVE & SEND",
+                                    onClick = { onConfirmFinalTap(activePlan) },
+                                    primary = true,
+                                    modifier = Modifier.testTag("automation_confirm_final"),
+                                )
+                                GhostActionButton(
+                                    label = "CANCEL",
+                                    onClick = onEmergencyStop,
+                                    destructive = true,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (debugLog.isNotEmpty()) {
+                item {
+                    GhostPanel(borderColor = HairlineBorder, padding = 12.dp) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            SectionHeader(title = "EXECUTION DEBUG LOG", meta = "${debugLog.size}")
+                            GhostChipButton(label = "CLEAR", selected = false, onClick = onClearDebugLog)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        debugLog.takeLast(16).forEach { line ->
+                            Text(line, style = MaterialTheme.typography.labelSmall, color = GlyphGrey)
                         }
                     }
                 }
@@ -306,7 +366,7 @@ fun AppAutomationScreen(
                 TextButton(onClick = {
                     onSubmitPlan(plan, true)
                     pendingApprovePlan = null
-                }) { Text("APPROVE & RECORD") }
+                }) { Text("APPROVE & RUN NOW") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingApprovePlan = null }) { Text("CANCEL") }

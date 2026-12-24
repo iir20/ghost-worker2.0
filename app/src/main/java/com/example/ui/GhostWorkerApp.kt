@@ -164,6 +164,7 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
     val lastScreenSummary by viewModel.lastScreenSummary.collectAsStateWithLifecycle()
     val lastSensitiveStop by viewModel.lastSensitiveStop.collectAsStateWithLifecycle()
     val activeAutomationPlan by viewModel.activeAutomationPlan.collectAsStateWithLifecycle()
+    val automationDebugLog by viewModel.automationDebugLog.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -398,10 +399,13 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                 screenSummary = lastScreenSummary,
                 sensitiveStopReason = lastSensitiveStop,
                 activePlan = activeAutomationPlan,
+                debugLog = automationDebugLog,
                 policies = appPolicies,
                 logs = automationLogs,
                 onToggleAppPolicy = { app, allowed -> viewModel.toggleAppPolicy(app, allowed) },
                 onSubmitPlan = { plan, approved -> viewModel.submitAutomationPlan(plan, approved) },
+                onConfirmFinalTap = { plan -> viewModel.confirmFinalAutomationTap(plan) },
+                onClearDebugLog = { viewModel.clearAutomationDebugLog() },
                 onEmergencyStop = { viewModel.triggerAutomationEmergencyStop() },
                 onClearLogs = { viewModel.clearAutomationLogs() },
                 onClose = { viewModel.closeJarvisOverlay() },

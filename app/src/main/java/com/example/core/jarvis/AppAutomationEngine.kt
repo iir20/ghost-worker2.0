@@ -74,29 +74,75 @@ object AppAutomationEngine {
         "com.android.settings",
     )
 
-    private val sensitiveKeywords = listOf(
-        "password", "passcode", "enter pin", "one-time password", "otp", "cvv",
-        "card number", "bank account", "verify your identity", "2-step verification",
-        "পাসওয়ার্ড", "ওটিপি", "পিন নম্বর", "ব্যাংক",
+    // Strict auth-prompt phrases (never triggers on long explanatory sentences mentioning "password")
+    private val sensitiveInputKeywords = listOf(
+        "password", "passcode", "pin", "otp", "cvv",
+        "পাসওয়ার্ড", "ওটিপি", "পিন",
+    )
+    private val sensitivePromptPhrases = listOf(
+        "enter password", "current password", "new password", "verify password",
+        "enter passcode", "enter pin", "one-time password", "enter otp", "verify otp",
+        "verification code", "card number", "bank account", "verify your identity",
+        "2-step verification", "two-factor", "পাসওয়ার্ড দিন", "ওটিপি দিন", "পিন নম্বর দিন",
     )
 
+    val pendingFollowUpStatuses = setOf(
+        "AWAITING_APPROVAL", "WAIT_APPROVAL", "NEEDS_ACCESSIBILITY", "APPROVED",
+    )
+
+    /** Active state machine status labels shown in UI & overlay. */
+    const val STATE_APPROVED = "APPROVED"
+    const val STATE_LAUNCHING = "LAUNCHING"
+    const val STATE_FINDING_NODE = "FINDING_NODE"
+    const val STATE_TYPING = "TYPING"
+    const val STATE_WAIT_APPROVAL = "WAIT_APPROVAL"
+    const val STATE_TAPPING_FINAL = "TAPPING_FINAL"
+    const val STATE_VERIFYING = "VERIFYING"
+    const val STATE_DONE = "DONE"
+    const val STATE_FAILED = "FAILED"
+
     /**
-     * Detects compound commands like "open Facebook and write a Facebook post good evening"
-     * so DeterministicRouter never passes the whole sentence to the app launcher lookup.
+     * Normalizes missing-space compound app-task phrases such as:
+     * "open YouTubesearch music on YouTube bangla music" -> "open youtube search music on youtube bangla music"
      */
+    fun normalizeFuzzyCompound(rawInput: String): String {
+        var s = rawInput.trim()
+        s = s.replace(Regex("(youtube)(search|play|find|open)", RegexOption.IGNORE_CASE), "$1 $2")
+        s = s.replace(Regex("(facebook|fb)(post|write|create|draft|share|status)", RegexOption.IGNORE_CASE), "$1 $2")
+        s = s.replace(Regex("(whatsapp|messenger)(send|write|draft|message|msg|chat)", RegexOption.IGNORE_CASE), "$1 $2")
+        s = s.replace(Regex("(open|launch|start)(youtube|facebook|fb|whatsapp|messenger)", RegexOption.IGNORE_CASE), "$1 $2")
+        s = s.replace(Regex("\\s+"), " ")
+        return s.trim()
+    }
+
+    /** Matches owner follow-ups like "post it", "play it", "yes", "do it" for a pending automation plan. */
+    fun isFollowUpConfirmation(rawInput: String): Boolean {
+        val norm = rawInput.trim().lowercase(Locale.US).replace(Regex("[!?.,।]+$"), "").trim()
+        if (norm.isBlank()) return false
+        return norm in setOf(
+            "post it", "post", "publish", "publish it", "send it", "send",
+            "play it", "play", "yes", "yes do it", "yes post it", "yes play it",
+            "do it", "go ahead", "continue", "run it", "execute", "execute it",
+            "confirm", "confirm post", "confirm send", "approve", "approve it",
+            "tap post", "tap send", "ok post", "ok post it", "ok do it",
+            "পোস্ট করো", "পোস্ট দাও", "চালাও", "হ্যাঁ", "হ্যাঁ করো", "করে দাও", "পাঠাও",
+        )
+    }
+
+    /** Detects compound commands so DeterministicRouter never passes the whole sentence to app launcher lookup. */
     fun isCompoundAppTask(rawInput: String): Boolean {
-        val text = rawInput.trim()
+        val text = normalizeFuzzyCompound(rawInput)
         if (text.isBlank()) return false
         if (matchAutomationRequest(text) != null) return true
         return Regex(
-            "^(?:open|launch|start)\\s+[a-z0-9._-]+\\s+(?:and|then)\\s+(?:write|post|create|make|draft|send|message|type|search|find|play)\\b.+",
+            "^(?:open|launch|start)\\s+[a-z0-9._-]+\\s+(?:and\\s+|then\\s+)?(?:write|post|create|make|draft|send|message|type|search|find|play)\\b.+",
             RegexOption.IGNORE_CASE,
         ).matches(text)
     }
 
-    /** Parses natural EN/Bangla/Banglish automation requests (including compound "open X and ...") into an approval-gated plan. */
+    /** Parses natural EN/Bangla/Banglish & missing-space automation requests into an approval-gated plan. */
     fun matchAutomationRequest(rawInput: String): AutomationPlan? {
-        val text = rawInput.trim()
+        val text = normalizeFuzzyCompound(rawInput)
         if (text.isBlank()) return null
 
         // 0. Compound Facebook post:
@@ -160,15 +206,32 @@ object AppAutomationEngine {
                 if (draft.isNotBlank()) return buildMessageDraftPlan(AutomationApp.MESSENGER, recipient, draft)
             }
 
-        // 4. Compound & direct YouTube search/play:
+        // 4. Compound, fuzzy missing-space, multilingual & direct YouTube search/play:
+        //    e.g. "open YouTubesearch music on YouTube bangla music"
+        //    e.g. "মামা from miner play this song on YouTube"
+        //    e.g. "ইউটিউবে বাংলা গান চালাও" / "youtube e lofi chalao"
         Regex(
-            "^(?:open|launch|start)\\s+youtube\\s+(?:and|then|,)?\\s*(?:search|find|play)(?:\\s+for)?[:\\s-]+(.+)$",
+            "^(?:open|launch|start)\\s+youtube\\s+(?:and\\s+|then\\s+|,\\s*)?(?:search|find|play)(?:\\s+(?:music|song|video))?(?:\\s+(?:on|in)\\s+youtube)?(?:\\s+for)?[:\\s-]+(.+)$",
             RegexOption.IGNORE_CASE,
         ).find(text)?.let { m ->
             val q = cleanDraft(m.groupValues[1])
             if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
         }
-        Regex("^(?:youtube\\s+(?:search|play)|play\\s+on\\s+youtube)[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
+        Regex(
+            "^(.+?)\\s+(?:play|search|find)(?:\\s+(?:this\\s+)?(?:song|music|video|track|gan|gaan))?\\s+(?:on|in)\\s+(?:youtube|yt)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val q = cleanDraft(m.groupValues[1])
+            if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
+        }
+        Regex(
+            "^(?:ইউটিউবে|youtube\\s*e|yt\\s*e)\\s+(.+?)\\s+(?:চালাও|খোঁজো|সার্চ করো|প্লে করো|chalao|khujo|search\\s*koro|play\\s*koro)$",
+            RegexOption.IGNORE_CASE,
+        ).find(text)?.let { m ->
+            val q = cleanDraft(m.groupValues[1])
+            if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
+        }
+        Regex("^(?:youtube\\s+(?:search|play)|play\\s+on\\s+youtube|search\\s+(?:on|in)\\s+youtube)[:\\s-]+(.+)$", RegexOption.IGNORE_CASE)
             .find(text)?.let { m ->
                 val q = cleanDraft(m.groupValues[1])
                 if (q.isNotBlank()) return buildYouTubeSearchPlan(q)
@@ -178,7 +241,7 @@ object AppAutomationEngine {
     }
 
     private fun cleanDraft(raw: String): String =
-        raw.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+        raw.trim().removeSurrounding("\"").removeSurrounding("'").removeSuffix(".").trim()
 
     fun buildEnableInstructions(
         app: AutomationApp,
@@ -188,15 +251,16 @@ object AppAutomationEngine {
         val accState = if (accessibilityEnabled) "ON" else "OFF"
         val ovState = if (overlayEnabled) "ON" else "OFF"
         appendLine("Permissions status: Accessibility=$accState · STOP Overlay=$ovState")
-        appendLine("To let Jarvis prepare this inside ${app.displayName} (never auto-posts):")
+        appendLine("To let Jarvis run steps inside ${app.displayName} (never auto-posts):")
         if (!accessibilityEnabled) {
-            appendLine("1. Tap 'Open Automation' below.")
-            appendLine("2. Tap 'Enable Accessibility' → turn ON 'GHOST//WORKER Automation'.")
+            appendLine("1. If Android shows 'Restricted setting' / no confirm button:")
+            appendLine("   Open App info > ⋮ (top-right) > Allow restricted settings.")
+            appendLine("2. Tap 'Open Automation' > 'Enable Accessibility' > turn ON 'GHOST//WORKER Automation'.")
         }
         if (!overlayEnabled) {
-            appendLine("${if (!accessibilityEnabled) "3" else "1"}. (Optional) Enable STOP Overlay for quick emergency halt.")
+            appendLine("${if (!accessibilityEnabled) "3" else "1"}. (Optional) Enable STOP Overlay for live status + emergency halt.")
         }
-        append("Then return to review and approve the exact draft (0 taps performed so far).")
+        append("Then return and approve the exact draft (0 taps performed so far).")
     }
 
     fun buildFacebookPostPlan(draftText: String): AutomationPlan {
@@ -252,19 +316,43 @@ object AppAutomationEngine {
         )
     }
 
-    /** Hard stop if the active screen contains password fields, OTP/PIN prompts, or banking apps. */
-    fun detectSensitiveScreen(packageName: String, nodes: List<ScreenNodeSnapshot>): String? {
+    /**
+     * Hard stop ONLY for real banking/payment/settings packages, password input fields,
+     * or real OTP/PIN/password auth prompts — ignores own app package and explanatory UI text.
+     */
+    fun detectSensitiveScreen(
+        packageName: String,
+        nodes: List<ScreenNodeSnapshot>,
+        ownPackageName: String? = null,
+    ): String? {
         val pkgLower = packageName.trim().lowercase(Locale.US)
+        if (!ownPackageName.isNullOrBlank() && pkgLower == ownPackageName.trim().lowercase(Locale.US)) {
+            return null
+        }
         if (pkgLower in sensitivePackages) {
             return "Blocked sensitive app/settings package: $packageName"
         }
         if (nodes.any { it.isPassword }) {
             return "Detected password input field on screen — automation stopped immediately."
         }
-        val combined = nodes.joinToString(" ") { "${it.text} ${it.contentDescription}" }.lowercase(Locale.US)
-        val hit = sensitiveKeywords.firstOrNull { combined.contains(it) }
-        if (hit != null) {
-            return "Detected sensitive prompt ('$hit') on screen — automation stopped for privacy."
+        val hasEditableField = nodes.any { it.isEditable }
+        for (node in nodes) {
+            val raw = "${node.text} ${node.contentDescription}".trim()
+            if (raw.isBlank() || raw.length > 72) continue // Ignore long paragraphs / disclaimers
+            val lower = raw.lowercase(Locale.US)
+            val promptHit = sensitivePromptPhrases.firstOrNull { lower.contains(it) }
+            if (promptHit != null) {
+                return "Detected sensitive auth prompt ('$promptHit') — automation stopped for privacy."
+            }
+            if (hasEditableField || node.isEditable) {
+                val inputHit = sensitiveInputKeywords.firstOrNull { kw ->
+                    Regex("\\b${Regex.escape(kw)}\\b").containsMatchIn(lower) ||
+                        (kw.any { it in '\u0980'..'\u09FF' } && lower.contains(kw))
+                }
+                if (inputHit != null) {
+                    return "Detected sensitive input field ('$inputHit') — automation stopped for privacy."
+                }
+            }
         }
         return null
     }
@@ -296,6 +384,7 @@ object AppAutomationEngine {
         allowedPackages: Set<String>,
         screenNodes: List<ScreenNodeSnapshot> = emptyList(),
         ownerApproved: Boolean = false,
+        ownPackageName: String? = null,
     ): AutomationPlan {
         if (!isAppAllowed(plan.targetApp, allowedPackages)) {
             return plan.copy(
@@ -303,7 +392,7 @@ object AppAutomationEngine {
                 receiptSummary = "Blocked: ${plan.targetApp.displayName} is set to DENY in your Automation Policy.",
             )
         }
-        val sensitive = detectSensitiveScreen(plan.targetApp.packageName, screenNodes)
+        val sensitive = detectSensitiveScreen(plan.targetApp.packageName, screenNodes, ownPackageName)
         if (sensitive != null) {
             return plan.copy(
                 status = "STOPPED_SENSITIVE",
@@ -319,7 +408,7 @@ object AppAutomationEngine {
         if (!accessibilityEnabled) {
             return plan.copy(
                 status = "NEEDS_ACCESSIBILITY",
-                receiptSummary = "Accessibility Service is OFF. Enable 'GHOST//WORKER Automation' in Android Settings to run screen steps (or copy draft manually). 0 screen taps performed.",
+                receiptSummary = "Accessibility Service is OFF. If Android blocks enabling it: App info > ⋮ > Allow restricted settings > Accessibility ON. 0 screen taps performed.",
             )
         }
         if (!ownerApproved) {
@@ -328,14 +417,9 @@ object AppAutomationEngine {
                 receiptSummary = "Waiting for owner approval of exact draft/steps. 0 actions executed.",
             )
         }
-        val updated = plan.steps.map { s ->
-            if (s.index <= 3) s.copy(status = AutomationStepStatus.VERIFIED, note = "Ready / queued for active service")
-            else s.copy(status = AutomationStepStatus.AWAITING_APPROVAL, note = "Confirmed by owner — verify receipt on screen")
-        }
         return plan.copy(
-            status = "APPROVED",
-            steps = updated,
-            receiptSummary = "Owner approved plan '${plan.taskTitle}'. Queued with STOP guard active (live taps happen only while target app is foregrounded & non-sensitive).",
+            status = STATE_APPROVED,
+            receiptSummary = "Approved — launching ${plan.targetApp.displayName} now to execute steps live with STOP guard active.",
         )
     }
 }

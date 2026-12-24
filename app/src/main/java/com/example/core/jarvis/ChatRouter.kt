@@ -133,7 +133,7 @@ object ChatRouter {
         Regex("^(.+?)\\s+(?:google\\s+koro|internet\\s+e\\s+khujo|online\\s+e\\s+khujo)$", RegexOption.IGNORE_CASE),
     )
 
-    fun classify(rawInput: String): ChatRouteDecision {
+    fun classify(rawInput: String, hasPendingAutomation: Boolean = false): ChatRouteDecision {
         val text = rawInput.trim()
         if (text.isBlank()) {
             return ChatRouteDecision(ChatRouteType.CHAT, "en", "empty")
@@ -174,7 +174,15 @@ object ChatRouter {
             )
         }
 
-        // 1b2. Phase 3 — Approval-gated App Automation ("post on facebook: ...", "whatsapp draft to X: ...", "youtube search ...")
+        // 1b2. Phase 3 — Pending automation follow-ups ("post it", "play it", "yes", "do it") & App Automation requests
+        if (hasPendingAutomation && AppAutomationEngine.isFollowUpConfirmation(text)) {
+            return ChatRouteDecision(
+                type = ChatRouteType.APP_AUTOMATION,
+                language = lang,
+                reason = "automation_followup",
+                plannerCommand = text,
+            )
+        }
         if (containsAny(lower, "open automation", "app automation", "automation screen")) {
             return ChatRouteDecision(
                 type = ChatRouteType.APP_AUTOMATION,

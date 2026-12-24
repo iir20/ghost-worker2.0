@@ -111,6 +111,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStreamWriter
@@ -816,7 +817,9 @@ class GhostRepository(
             val ownerName = database.jarvisMemoryDao().findByKey("owner_name")?.value
                 ?: database.jarvisMemoryDao().findByKey("owner_full_name")?.value
             val skillCount = database.skillDao().getAll().size
-            val decision = ChatRouter.classify(text)
+            val pendingAutoPlan = GhostAccessibilityService.activePlan.value
+            val hasPendingAuto = pendingAutoPlan != null && pendingAutoPlan.status in AppAutomationEngine.pendingFollowUpStatuses
+            val decision = ChatRouter.classify(text, hasPendingAutomation = hasPendingAuto)
 
             // Active Curiosity conversation flow: save owner's natural reply immediately and ask next unknown topic
             if (prefs.curiosityActive &&
@@ -1223,13 +1226,36 @@ class GhostRepository(
                 }
 
                 ChatRouteType.APP_AUTOMATION -> {
+                    val activePending = GhostAccessibilityService.activePlan.value
+                    if (decision.reason == "automation_followup" && activePending != null) {
+                        val isFinal = activePending.status == AppAutomationEngine.STATE_WAIT_APPROVAL
+                        val executed = submitAutomationPlan(activePending, ownerApproved = true, isFinalConfirm = isFinal)
+                        val title = when (executed.status) {
+                            "NEEDS_ACCESSIBILITY" -> "AUTOMATION // ENABLE PERMISSIONS"
+                            AppAutomationEngine.STATE_APPROVED -> if (isFinal) "AUTOMATION // TAPPING POST/SEND" else "AUTOMATION // LAUNCHING"
+                            else -> "AUTOMATION // ${executed.status}"
+                        }
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = title,
+                                body = "${executed.taskTitle}\n${executed.receiptSummary}",
+                                toolsUsed = "cap_actions:open_automation|View Live Status & Debug Log",
+                                permissionLevel = PermissionLevel.L3_EXEC.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE",
+                                sourceCitation = "follow-up='${text.take(24)}' · final=$isFinal",
+                            )
+                        )
+                        return@withContext
+                    }
                     val plan = AppAutomationEngine.matchAutomationRequest(text)
                     if (plan == null) {
                         commandDao.insert(
                             CommandMessageEntity(
                                 role = "APP_AUTOMATION",
                                 title = "AUTOMATION // CONTROL PANEL",
-                                body = "Opening App Automation. Owner-enabled Accessibility & STOP overlay required. Sensitive screens (password, OTP, banking) always auto-stop.",
+                                body = "Opening App Automation. Owner-enabled Accessibility & STOP overlay required. Sensitive screens (password input, OTP, PIN, banking) always auto-stop.",
                                 toolsUsed = "cap_actions:open_automation|Open Automation",
                                 permissionLevel = PermissionLevel.L0_READ.code,
                                 truthLabel = TruthLabel.VERIFIED.code,
@@ -1242,12 +1268,16 @@ class GhostRepository(
                     val allowed = getAllowedAutomationPackages()
                     val accEnabled = GhostAccessibilityService.connected.value
                     val overlayEnabled = GhostAccessibilityService.canDrawOverlays(context)
+                    val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.targetApp.packageName, ignoreCase = true)) {
+                        GhostAccessibilityService.lastNodes.value
+                    } else emptyList()
                     val guarded = AppAutomationEngine.evaluateExecutionGuard(
                         plan = plan,
                         accessibilityEnabled = accEnabled,
                         allowedPackages = allowed,
-                        screenNodes = GhostAccessibilityService.lastNodes.value,
+                        screenNodes = freshNodes,
                         ownerApproved = false,
+                        ownPackageName = context.packageName,
                     )
                     GhostAccessibilityService.setPendingPlan(guarded)
                     database.automationDao().insertLog(
@@ -1271,12 +1301,12 @@ class GhostRepository(
                             append("Planned steps:\n$stepsPreview")
                         }
                     } else {
-                        "${guarded.taskTitle}\n${draftLine}${guarded.receiptSummary}\n\nSteps:\n$stepsPreview"
+                        "${guarded.taskTitle}\n${draftLine}${guarded.receiptSummary}\n\nSay \"do it\" / \"play it\" / \"post it\" or tap Open Automation to run live.\n\nSteps:\n$stepsPreview"
                     }
                     val actionBtn = if (guarded.status == "NEEDS_ACCESSIBILITY") {
                         "cap_actions:open_automation|Open Automation (Enable & Review)"
                     } else {
-                        "cap_actions:open_automation|Review & Approve in Automation"
+                        "cap_actions:open_automation|Review & Run in Automation"
                     }
                     commandDao.insert(
                         CommandMessageEntity(
@@ -1597,6 +1627,8 @@ class GhostRepository(
                     var spokenFirstChunk = false
                     var spokeAnyUnsafeGuard = false
 
+                    var lastEmitMs = 0L
+                    var lastEmitLen = 0
                     suspend fun runStreamAttempt(): Result<Unit> = runCatching {
                         llmProvider.generateStream(
                             prompt = built.prompt,
@@ -1607,7 +1639,13 @@ class GhostRepository(
                             useChatTemplate = true,
                         ).collect { piece ->
                             sb.append(piece)
-                            _streamingChatMessage.value = streamHeader.copy(body = sb.toString())
+                            // Addendum 3: Throttle streaming UI updates (~90ms or >=24 chars) to eliminate per-token jank
+                            val nowMs = System.currentTimeMillis()
+                            if (lastEmitLen == 0 || nowMs - lastEmitMs >= 90L || sb.length - lastEmitLen >= 24) {
+                                lastEmitMs = nowMs
+                                lastEmitLen = sb.length
+                                _streamingChatMessage.value = streamHeader.copy(body = sb.toString())
+                            }
                             if (!muted && !spokeAnyUnsafeGuard) {
                                 speechTail += piece
                                 val (completed, rest) = SpeechTextSanitizer.popCompletedSentences(speechTail)
@@ -3603,14 +3641,22 @@ class GhostRepository(
         )
     }
 
-    suspend fun submitAutomationPlan(plan: AutomationPlan, ownerApproved: Boolean): AutomationPlan = withContext(Dispatchers.IO) {
+    suspend fun submitAutomationPlan(
+        plan: AutomationPlan,
+        ownerApproved: Boolean,
+        isFinalConfirm: Boolean = false,
+    ): AutomationPlan = withContext(Dispatchers.IO) {
         val allowed = getAllowedAutomationPackages()
+        val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.targetApp.packageName, ignoreCase = true)) {
+            GhostAccessibilityService.lastNodes.value
+        } else emptyList()
         val guarded = AppAutomationEngine.evaluateExecutionGuard(
             plan = plan,
             accessibilityEnabled = GhostAccessibilityService.connected.value,
             allowedPackages = allowed,
-            screenNodes = GhostAccessibilityService.lastNodes.value,
+            screenNodes = freshNodes,
             ownerApproved = ownerApproved,
+            ownPackageName = context.packageName,
         )
         GhostAccessibilityService.setPendingPlan(guarded)
         database.automationDao().insertLog(
@@ -3622,6 +3668,43 @@ class GhostRepository(
                 receiptSummary = guarded.receiptSummary,
             )
         )
+        if (guarded.status == AppAutomationEngine.STATE_APPROVED) {
+            val started = GhostAccessibilityService.executeApprovedPlan(
+                plan = guarded,
+                isFinalConfirm = isFinalConfirm,
+                onPersist = { finished ->
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        database.automationDao().insertLog(
+                            AutomationLogEntity(
+                                taskTitle = finished.taskTitle,
+                                targetPackage = finished.targetApp.packageName,
+                                draftText = finished.draftText,
+                                status = finished.status,
+                                receiptSummary = finished.receiptSummary,
+                            )
+                        )
+                    }
+                },
+            )
+            if (!started) {
+                val failed = guarded.copy(
+                    status = AppAutomationEngine.STATE_FAILED,
+                    receiptSummary = "AccessibilityService instance is not bound right now. Toggle it OFF/ON in Android Settings.",
+                )
+                GhostAccessibilityService.setPendingPlan(failed)
+                GhostAccessibilityService.appendDebug("FAILED", failed.receiptSummary)
+                database.automationDao().insertLog(
+                    AutomationLogEntity(
+                        taskTitle = failed.taskTitle,
+                        targetPackage = failed.targetApp.packageName,
+                        draftText = failed.draftText,
+                        status = failed.status,
+                        receiptSummary = failed.receiptSummary,
+                    )
+                )
+                return@withContext failed
+            }
+        }
         guarded
     }
 

@@ -392,4 +392,71 @@ class V2FinalUpgradeTest {
         assertEquals(CapabilityStatus.WORKING, onHealth.capabilities.first { it.id == "online_search" }.status)
         assertTrue(onHealth.summary.contains("${JarvisToolRegistry.activeTools(true).size} active tools"))
     }
+
+    @Test
+    fun addendum1_followUpsBanglaYouTubeMissingSpaceAndRestrictedSettings() {
+        // Pending follow-ups route to APP_AUTOMATION only when a plan is pending
+        for (phrase in listOf("post it", "play it", "yes", "do it", "পোস্ট করো", "চালাও")) {
+            val pending = ChatRouter.classify(phrase, hasPendingAutomation = true)
+            assertEquals("Expected APP_AUTOMATION for '$phrase'", ChatRouteType.APP_AUTOMATION, pending.type)
+            assertEquals("automation_followup", pending.reason)
+        }
+        val noPending = ChatRouter.classify("yes", hasPendingAutomation = false)
+        assertFalse(noPending.type == ChatRouteType.APP_AUTOMATION)
+
+        // Multilingual Bangla+English YouTube song intent
+        val bnYt = AppAutomationEngine.matchAutomationRequest("মামা from miner play this song on YouTube")!!
+        assertEquals(AutomationApp.YOUTUBE, bnYt.targetApp)
+        assertEquals("মামা from miner", bnYt.queryText)
+        assertEquals(ChatRouteType.APP_AUTOMATION, ChatRouter.classify("মামা from miner play this song on YouTube").type)
+
+        // Missing-space fuzzy compound YouTube command
+        val glued = "open YouTubesearch music on YouTube bangla music"
+        assertTrue(AppAutomationEngine.isCompoundAppTask(glued))
+        assertEquals(null, DeterministicRouter.route(glued))
+        val gluedPlan = AppAutomationEngine.matchAutomationRequest(glued)!!
+        assertEquals(AutomationApp.YOUTUBE, gluedPlan.targetApp)
+        assertEquals("bangla music", gluedPlan.queryText)
+
+        // Restricted settings instructions present
+        val instr = AppAutomationEngine.buildEnableInstructions(AutomationApp.FACEBOOK, accessibilityEnabled = false, overlayEnabled = false)
+        assertTrue(instr.contains("Allow restricted settings"))
+        assertTrue(instr.contains("App info > ⋮"))
+    }
+
+    @Test
+    fun addendum4_sensitiveGuardIgnoresOwnPackageAndDisclaimersAndRemovesQueuedStatus() {
+        val ownPkg = "com.aistudio.ghostworker.kkjvuj"
+        val ownUiNode = ScreenNodeSnapshot(
+            packageName = ownPkg,
+            text = "Auto-stops on password, OTP, PIN, or banking apps.",
+        )
+        // Own app package MUST never trigger sensitive stop
+        assertEquals(null, AppAutomationEngine.detectSensitiveScreen(ownPkg, listOf(ownUiNode), ownPackageName = ownPkg))
+
+        // Long explanatory disclaimer in another app MUST NOT trigger false sensitive stop
+        val disclaimerNode = ScreenNodeSnapshot(
+            packageName = "com.facebook.katana",
+            text = "Reminder: never share your password, OTP, or PIN with anyone when posting on Facebook or chatting.",
+        )
+        assertEquals(null, AppAutomationEngine.detectSensitiveScreen("com.facebook.katana", listOf(disclaimerNode), ownPackageName = ownPkg))
+
+        // Real password field & short OTP prompt & banking app MUST still hard-stop
+        assertNotNull(AppAutomationEngine.detectSensitiveScreen("com.facebook.katana", listOf(ScreenNodeSnapshot("com.facebook.katana", isPassword = true)), ownPkg))
+        assertNotNull(AppAutomationEngine.detectSensitiveScreen("com.facebook.katana", listOf(ScreenNodeSnapshot("com.facebook.katana", text = "Enter OTP code")), ownPkg))
+        assertNotNull(AppAutomationEngine.detectSensitiveScreen("com.bkash.customerapp", emptyList(), ownPkg))
+
+        // Approved state launches live, never says "queued"
+        val fbPlan = AppAutomationEngine.buildFacebookPostPlan("Good evening")
+        val approved = AppAutomationEngine.evaluateExecutionGuard(
+            plan = fbPlan,
+            accessibilityEnabled = true,
+            allowedPackages = setOf(AutomationApp.FACEBOOK.packageName),
+            ownerApproved = true,
+            ownPackageName = ownPkg,
+        )
+        assertEquals(AppAutomationEngine.STATE_APPROVED, approved.status)
+        assertTrue(approved.receiptSummary.contains("launching Facebook now", ignoreCase = true))
+        assertFalse(approved.receiptSummary.contains("queued", ignoreCase = true))
+    }
 }
