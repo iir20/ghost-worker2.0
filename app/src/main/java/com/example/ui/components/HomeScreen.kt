@@ -153,24 +153,35 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text(
-                                text = "GHOST//WORKER",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = GlyphWhite,
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            JarvisOrb(
+                                state = when {
+                                    isScanning -> "WORKING"
+                                    pipelineStage != AgentPipelineStage.IDLE -> "THINKING"
+                                    else -> "IDLE"
+                                },
+                                size = 34.dp,
                             )
-                            Text(
-                                text = activeScanMessage ?: "MODE: LOCAL-FIRST · ${hardware.cpuAbi.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = GlyphGrey,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "GHOST//WORKER",
+                                    style = MaterialTheme.typography.displaySmall,
+                                    color = GlyphWhite,
+                                )
+                                Text(
+                                    text = activeScanMessage ?: "MODE: LOCAL-FIRST · ${hardware.cpuAbi.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GlyphGrey,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         Text(
-                            text = "v2.0.0",
+                            text = "v3.0.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = GlyphDim,
                         )

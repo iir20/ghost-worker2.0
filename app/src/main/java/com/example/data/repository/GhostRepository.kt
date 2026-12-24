@@ -43,6 +43,7 @@ import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
 import com.example.data.local.database.AppPolicyEntity
 import com.example.data.local.database.AutomationLogEntity
+import com.example.data.local.database.AutomationRecipeEntity
 import com.example.data.local.database.StandingGoalEntity
 import com.example.data.local.database.TerminalLogEntity
 import com.example.data.local.database.ThoughtLogEntity
@@ -52,7 +53,9 @@ import com.example.core.jarvis.ActionGrounding
 import com.example.core.jarvis.ActionTaskState
 import com.example.core.jarvis.AppAutomationEngine
 import com.example.core.jarvis.AutomationApp
+import com.example.core.jarvis.AutomationFollowUp
 import com.example.core.jarvis.AutomationPlan
+import com.example.core.jarvis.AutomationStep
 import com.example.core.jarvis.CapabilityRegistry
 import com.example.core.jarvis.CapabilityUpdatesEngine
 import com.example.core.jarvis.ChatPromptBuilder
@@ -188,6 +191,7 @@ class GhostRepository(
     val standingGoals: Flow<List<StandingGoalEntity>> = database.standingGoalDao().observeAll()
     val automationLogs: Flow<List<AutomationLogEntity>> = database.automationDao().observeLogs()
     val appPolicies: Flow<List<AppPolicyEntity>> = database.automationDao().observePolicies()
+    val automationRecipes: Flow<List<AutomationRecipeEntity>> = database.automationDao().observeRecipes()
     val modelState: StateFlow<ModelRuntimeState> = llmProvider.state
 
     val jarvis: JarvisCoordinator = JarvisCoordinator(context, database, preferences)
@@ -1227,9 +1231,104 @@ class GhostRepository(
 
                 ChatRouteType.APP_AUTOMATION -> {
                     val activePending = GhostAccessibilityService.activePlan.value
-                    if (decision.reason == "automation_followup" && activePending != null) {
+
+                    // v3: Real player / music status query (never fake "(Music starts playing)")
+                    if (decision.reason == "automation_music_status") {
+                        val player = GhostAccessibilityService.activePlayerState.value
+                        val body = if (player != "none") {
+                            "Active player receipt: $player\nForeground app: ${GhostAccessibilityService.activePackage.value.ifBlank { "unknown" }}\nSay \"pause\" or \"next\" to control."
+                        } else if (activePending != null && activePending.targetApp == AutomationApp.YOUTUBE) {
+                            "Nothing is confirmed playing right now. Pending YouTube plan: \"${activePending.taskTitle}\" (status=${activePending.status}). Say \"approve\" or \"play it\" to execute."
+                        } else {
+                            "No music is currently tracked as playing (zero active playback receipt). Try: \"open youtube play <song>\"."
+                        }
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = "AUTOMATION // PLAYER STATUS",
+                                body = body,
+                                toolsUsed = "cap_actions:open_automation|Open Automation",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE v3",
+                                sourceCitation = "player=$player · acc=${if (GhostAccessibilityService.connected.value) "ON" else "OFF"}",
+                            )
+                        )
+                        return@withContext
+                    }
+
+                    // v3: Real foreground media control (pause/next/play)
+                    if (decision.reason.startsWith("automation_media:") || decision.reason in setOf(
+                            "automation_followup:media_pause", "automation_followup:media_next", "automation_followup:media_play",
+                        )
+                    ) {
+                        val action = decision.reason.substringAfterLast(":").removePrefix("media_")
+                        val result = if (action == "play" && activePending != null && activePending.targetApp == AutomationApp.YOUTUBE) {
+                            val executed = submitAutomationPlan(activePending.copy(playFirstResult = true), ownerApproved = true, isFinalConfirm = false)
+                            "${executed.taskTitle}\n${executed.receiptSummary}"
+                        } else {
+                            GhostAccessibilityService.controlMedia(action)
+                        }
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = "AUTOMATION // MEDIA ${action.uppercase()}",
+                                body = result,
+                                toolsUsed = "cap_actions:open_automation|Open Automation",
+                                permissionLevel = PermissionLevel.L3_EXEC.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE v3",
+                                sourceCitation = "player=${GhostAccessibilityService.activePlayerState.value}",
+                            )
+                        )
+                        return@withContext
+                    }
+
+                    // v3: Stop active automation / Shorts watcher
+                    if (decision.reason == "automation_followup:stop_automation") {
+                        GhostAccessibilityService.triggerEmergencyStop()
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = "AUTOMATION // STOPPED",
+                                body = "Emergency STOP triggered. Active automation halted immediately.",
+                                toolsUsed = "cap_actions:open_automation|Open Automation",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE v3",
+                                sourceCitation = "STOPPED_OWNER",
+                            )
+                        )
+                        return@withContext
+                    }
+
+                    // v3: Choice pick ("first one", "second", "1")
+                    if (decision.reason == "automation_followup:choice_pick") {
+                        val idx = AppAutomationEngine.parseChoiceIndex(text) ?: 0
+                        val tapMsg = GhostAccessibilityService.tapDetectedChoice(idx)
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = "AUTOMATION // CHOICE #${idx + 1}",
+                                body = tapMsg,
+                                toolsUsed = "cap_actions:open_automation|Open Automation",
+                                permissionLevel = PermissionLevel.L3_EXEC.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE v3",
+                                sourceCitation = "choices=${GhostAccessibilityService.detectedChoices.value.size}",
+                            )
+                        )
+                        return@withContext
+                    }
+
+                    // v3: Confirm / Approve / Play pending plan
+                    if (decision.reason.startsWith("automation_followup") && activePending != null) {
                         val isFinal = activePending.status == AppAutomationEngine.STATE_WAIT_APPROVAL
-                        val executed = submitAutomationPlan(activePending, ownerApproved = true, isFinalConfirm = isFinal)
+                        val isPlayReq = AppAutomationEngine.classifyFollowUp(text) == AutomationFollowUp.PLAY_REQUEST
+                        val upgradedPlan = if (isPlayReq && activePending.targetApp == AutomationApp.YOUTUBE) {
+                            activePending.copy(playFirstResult = true)
+                        } else activePending
+                        val executed = submitAutomationPlan(upgradedPlan, ownerApproved = true, isFinalConfirm = isFinal)
                         val title = when (executed.status) {
                             "NEEDS_ACCESSIBILITY" -> "AUTOMATION // ENABLE PERMISSIONS"
                             AppAutomationEngine.STATE_APPROVED -> if (isFinal) "AUTOMATION // TAPPING POST/SEND" else "AUTOMATION // LAUNCHING"
@@ -1243,23 +1342,24 @@ class GhostRepository(
                                 toolsUsed = "cap_actions:open_automation|View Live Status & Debug Log",
                                 permissionLevel = PermissionLevel.L3_EXEC.code,
                                 truthLabel = TruthLabel.VERIFIED.code,
-                                engineLabel = "AUTOMATION ENGINE",
+                                engineLabel = "AUTOMATION ENGINE v3",
                                 sourceCitation = "follow-up='${text.take(24)}' · final=$isFinal",
                             )
                         )
                         return@withContext
                     }
+
                     val plan = AppAutomationEngine.matchAutomationRequest(text)
                     if (plan == null) {
                         commandDao.insert(
                             CommandMessageEntity(
                                 role = "APP_AUTOMATION",
                                 title = "AUTOMATION // CONTROL PANEL",
-                                body = "Opening App Automation. Owner-enabled Accessibility & STOP overlay required. Sensitive screens (password input, OTP, PIN, banking) always auto-stop.",
+                                body = "Opening App Automation v3. Owner-enabled Accessibility & STOP overlay required. Sensitive screens (password input, real OTP/PIN, banking) always auto-stop.",
                                 toolsUsed = "cap_actions:open_automation|Open Automation",
                                 permissionLevel = PermissionLevel.L0_READ.code,
                                 truthLabel = TruthLabel.VERIFIED.code,
-                                engineLabel = "AUTOMATION ENGINE",
+                                engineLabel = "AUTOMATION ENGINE v3",
                                 sourceCitation = "Accessibility connected=${GhostAccessibilityService.connected.value}",
                             )
                         )
@@ -1268,7 +1368,7 @@ class GhostRepository(
                     val allowed = getAllowedAutomationPackages()
                     val accEnabled = GhostAccessibilityService.connected.value
                     val overlayEnabled = GhostAccessibilityService.canDrawOverlays(context)
-                    val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.targetApp.packageName, ignoreCase = true)) {
+                    val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.effectivePackageName, ignoreCase = true)) {
                         GhostAccessibilityService.lastNodes.value
                     } else emptyList()
                     val guarded = AppAutomationEngine.evaluateExecutionGuard(
@@ -3647,7 +3747,7 @@ class GhostRepository(
         isFinalConfirm: Boolean = false,
     ): AutomationPlan = withContext(Dispatchers.IO) {
         val allowed = getAllowedAutomationPackages()
-        val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.targetApp.packageName, ignoreCase = true)) {
+        val freshNodes = if (GhostAccessibilityService.activePackage.value.equals(plan.effectivePackageName, ignoreCase = true)) {
             GhostAccessibilityService.lastNodes.value
         } else emptyList()
         val guarded = AppAutomationEngine.evaluateExecutionGuard(
@@ -3710,6 +3810,52 @@ class GhostRepository(
 
     suspend fun clearAutomationLogs() = withContext(Dispatchers.IO) {
         database.automationDao().clearLogs()
+    }
+
+    suspend fun saveAutomationRecipe(
+        name: String,
+        targetPackage: String,
+        recordedSteps: List<String>,
+    ): Long = withContext(Dispatchers.IO) {
+        val cleanName = name.trim().ifBlank { "Recipe ${System.currentTimeMillis() % 10000}" }
+        val entity = AutomationRecipeEntity(
+            name = cleanName,
+            targetPackage = targetPackage.ifBlank { AutomationApp.GENERIC.packageName },
+            stepsPipe = recordedSteps.joinToString(";;"),
+            variablesCsv = "",
+        )
+        database.automationDao().upsertRecipe(entity)
+    }
+
+    suspend fun deleteAutomationRecipe(id: Long) = withContext(Dispatchers.IO) {
+        database.automationDao().deleteRecipeById(id)
+    }
+
+    suspend fun runAutomationRecipe(recipe: AutomationRecipeEntity): AutomationPlan = withContext(Dispatchers.IO) {
+        database.automationDao().incrementRecipeUse(recipe.id)
+        val parsedSteps = recipe.stepsPipe.split(";;").filter { it.isNotBlank() }.mapIndexed { idx, raw ->
+            val parts = raw.split("|", limit = 3)
+            val action = parts.getOrElse(0) { "TAP" }
+            val label = parts.getOrElse(2) { raw }
+            AutomationStep(
+                index = idx + 1,
+                action = action,
+                targetLabel = label,
+                requiresApproval = action.contains("POST", ignoreCase = true) || action.contains("SEND", ignoreCase = true),
+            )
+        }
+        val app = AutomationApp.entries.firstOrNull { it.packageName == recipe.targetPackage } ?: AutomationApp.GENERIC
+        val plan = AutomationPlan(
+            id = "recipe_${recipe.id}_${System.currentTimeMillis()}",
+            taskTitle = "Recipe: ${recipe.name}",
+            targetApp = app,
+            targetPackageOverride = recipe.targetPackage,
+            draftText = "",
+            queryText = recipe.name,
+            recipeType = AutomationPlan.RECIPE_CUSTOM,
+            steps = listOf(AutomationStep(0, "OPEN_APP", "Open ${recipe.targetPackage}")) + parsedSteps,
+        )
+        submitAutomationPlan(plan, ownerApproved = true, isFinalConfirm = false)
     }
 
     suspend fun setChatLargeFont(large: Boolean) = preferences.setChatLargeFont(large)

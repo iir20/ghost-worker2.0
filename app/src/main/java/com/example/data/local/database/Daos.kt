@@ -464,4 +464,19 @@ interface AutomationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPolicy(policy: AppPolicyEntity): Long
+
+    @Query("SELECT * FROM automation_recipes ORDER BY createdAt DESC")
+    fun observeRecipes(): Flow<List<AutomationRecipeEntity>>
+
+    @Query("SELECT * FROM automation_recipes ORDER BY createdAt DESC")
+    suspend fun getRecipes(): List<AutomationRecipeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecipe(recipe: AutomationRecipeEntity): Long
+
+    @Query("DELETE FROM automation_recipes WHERE id = :id")
+    suspend fun deleteRecipeById(id: Long)
+
+    @Query("UPDATE automation_recipes SET usageCount = usageCount + 1 WHERE id = :id")
+    suspend fun incrementRecipeUse(id: Long)
 }

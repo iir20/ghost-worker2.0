@@ -95,6 +95,7 @@ object ActionGrounding {
         Regex("\\b(?:i can (?:help you )?search the web|searching the web|searched the web|search the web|browsed the internet|browse the internet|i can browse the internet)\\b", RegexOption.IGNORE_CASE),
         Regex("\\b(?:controlling smart home|smart home devices|smart home lights|turned on your smart home|control your thermostat|turn off your ac)\\b", RegexOption.IGNORE_CASE),
         Regex("\\b(?:sent an email|i can send emails|made a phone call|tracking your location|real-time news|live stock prices)\\b", RegexOption.IGNORE_CASE),
+        Regex("\\(\\s*music\\s+starts?\\s+playing\\s*\\)|\\b(?:music\\s+(?:is\\s+now|starts?|started)\\s+playing|now\\s+playing\\s+on\\s+youtube|song\\s+(?:is\\s+now|started)\\s+playing|video\\s+is\\s+(?:now\\s+)?playing)\\b", RegexOption.IGNORE_CASE),
     )
 
     private val placeholderPatterns = listOf(

@@ -174,12 +174,34 @@ object ChatRouter {
             )
         }
 
-        // 1b2. Phase 3 — Pending automation follow-ups ("post it", "play it", "yes", "do it") & App Automation requests
-        if (hasPendingAutomation && AppAutomationEngine.isFollowUpConfirmation(text)) {
+        // 1b2. Phase 3/4 (v3) — Pending automation follow-ups, choice picks, player controls & status queries
+        if (AppAutomationEngine.isMusicStateQuestion(text)) {
             return ChatRouteDecision(
                 type = ChatRouteType.APP_AUTOMATION,
                 language = lang,
-                reason = "automation_followup",
+                reason = "automation_music_status",
+                plannerCommand = text,
+            )
+        }
+        val followUpKind = AppAutomationEngine.classifyFollowUp(text)
+        if (hasPendingAutomation && followUpKind != null) {
+            val reason = if (followUpKind == AutomationFollowUp.CONFIRM || followUpKind == AutomationFollowUp.PLAY_REQUEST) {
+                "automation_followup"
+            } else {
+                "automation_followup:${followUpKind.name.lowercase(Locale.US)}"
+            }
+            return ChatRouteDecision(
+                type = ChatRouteType.APP_AUTOMATION,
+                language = lang,
+                reason = reason,
+                plannerCommand = text,
+            )
+        }
+        if (followUpKind in setOf(AutomationFollowUp.MEDIA_PAUSE, AutomationFollowUp.MEDIA_NEXT, AutomationFollowUp.MEDIA_PLAY)) {
+            return ChatRouteDecision(
+                type = ChatRouteType.APP_AUTOMATION,
+                language = lang,
+                reason = "automation_media:${followUpKind!!.name.lowercase(Locale.US)}",
                 plannerCommand = text,
             )
         }

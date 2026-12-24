@@ -37,6 +37,7 @@ import com.example.core.jarvis.SelfStateSnapshot
 import com.example.core.jarvis.ThinkingSystem
 import com.example.data.local.database.AppPolicyEntity
 import com.example.data.local.database.AutomationLogEntity
+import com.example.data.local.database.AutomationRecipeEntity
 import com.example.data.local.database.SelfReportEntity
 import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
@@ -240,12 +241,21 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
     val appPolicies: StateFlow<List<AppPolicyEntity>> =
         repo.appPolicies.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val automationRecipes: StateFlow<List<AutomationRecipeEntity>> =
+        repo.automationRecipes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val accessibilityConnected: StateFlow<Boolean> = GhostAccessibilityService.connected
     val activeScreenPackage: StateFlow<String> = GhostAccessibilityService.activePackage
     val lastScreenSummary: StateFlow<List<String>> = GhostAccessibilityService.lastScreenSummary
     val lastSensitiveStop: StateFlow<String?> = GhostAccessibilityService.lastSensitiveStop
     val activeAutomationPlan: StateFlow<AutomationPlan?> = GhostAccessibilityService.activePlan
     val automationDebugLog: StateFlow<List<String>> = GhostAccessibilityService.debugLog
+    val detectedAutomationChoices: StateFlow<List<String>> = GhostAccessibilityService.detectedChoices
+    val activePlayerState: StateFlow<String> = GhostAccessibilityService.activePlayerState
+    val isRecordingRecipe: StateFlow<Boolean> = GhostAccessibilityService.isRecordingRecipe
+    val recordedRecipeSteps: StateFlow<List<String>> = GhostAccessibilityService.recordedSteps
+    val floatingOrbEnabled: StateFlow<Boolean> = GhostAccessibilityService.orbEnabled
+    val jarvisOrbState: StateFlow<String> = GhostAccessibilityService.orbState
 
     private val _capabilityHealthReport = MutableStateFlow<CapabilityHealthReport?>(null)
     val capabilityHealthReport: StateFlow<CapabilityHealthReport?> = _capabilityHealthReport.asStateFlow()
@@ -1292,6 +1302,59 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
         viewModelScope.launch {
             repo.clearAutomationLogs()
             emitToast("Automation receipt log cleared.")
+        }
+    }
+
+    // --- v3.0 App Automation: choices, media controls, Teach-a-Flow recipes, floating orb ---
+
+    fun tapDetectedAutomationChoice(index: Int) {
+        emitToast(GhostAccessibilityService.tapDetectedChoice(index))
+    }
+
+    fun controlMediaAction(action: String) {
+        emitToast(GhostAccessibilityService.controlMedia(action))
+    }
+
+    fun toggleFloatingOrb(enabled: Boolean) {
+        val ok = GhostAccessibilityService.setFloatingOrbEnabled(enabled)
+        emitToast(
+            when {
+                enabled && ok -> "Floating Jarvis Orb ON (tap orb to return)."
+                enabled && !ok -> "Enable Accessibility & Overlay permissions first."
+                else -> "Floating Jarvis Orb OFF."
+            }
+        )
+    }
+
+    fun startRecipeRecording() {
+        GhostAccessibilityService.startRecipeRecording()
+        emitToast("Recording steps... switch to target app and perform actions. Passwords excluded.")
+    }
+
+    fun stopAndSaveRecipe(name: String) {
+        val steps = GhostAccessibilityService.stopRecipeRecording()
+        if (steps.isEmpty()) {
+            emitToast("No steps recorded — recipe not saved.")
+            return
+        }
+        val pkg = steps.firstOrNull()?.split("|")?.getOrNull(1).orEmpty()
+        viewModelScope.launch {
+            repo.saveAutomationRecipe(name, pkg, steps)
+            emitToast("Saved recipe '$name' (${steps.size} steps).")
+        }
+    }
+
+    fun runAutomationRecipe(recipe: AutomationRecipeEntity) {
+        viewModelScope.launch {
+            val res = repo.runAutomationRecipe(recipe)
+            emitToast("Recipe '${recipe.name}': ${res.status}")
+        }
+    }
+
+    fun deleteAutomationRecipe(id: Long) {
+        viewModelScope.launch {
+            repo.deleteAutomationRecipe(id)
+            emitToast("Recipe deleted.")
         }
     }
 

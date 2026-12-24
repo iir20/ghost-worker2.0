@@ -165,6 +165,13 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
     val lastSensitiveStop by viewModel.lastSensitiveStop.collectAsStateWithLifecycle()
     val activeAutomationPlan by viewModel.activeAutomationPlan.collectAsStateWithLifecycle()
     val automationDebugLog by viewModel.automationDebugLog.collectAsStateWithLifecycle()
+    val detectedAutomationChoices by viewModel.detectedAutomationChoices.collectAsStateWithLifecycle()
+    val activePlayerState by viewModel.activePlayerState.collectAsStateWithLifecycle()
+    val isRecordingRecipe by viewModel.isRecordingRecipe.collectAsStateWithLifecycle()
+    val recordedRecipeSteps by viewModel.recordedRecipeSteps.collectAsStateWithLifecycle()
+    val automationRecipes by viewModel.automationRecipes.collectAsStateWithLifecycle()
+    val floatingOrbEnabled by viewModel.floatingOrbEnabled.collectAsStateWithLifecycle()
+    val jarvisOrbState by viewModel.jarvisOrbState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -400,11 +407,25 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                 sensitiveStopReason = lastSensitiveStop,
                 activePlan = activeAutomationPlan,
                 debugLog = automationDebugLog,
+                detectedChoices = detectedAutomationChoices,
+                activePlayerState = activePlayerState,
+                isRecordingRecipe = isRecordingRecipe,
+                recordedSteps = recordedRecipeSteps,
+                recipes = automationRecipes,
+                floatingOrbEnabled = floatingOrbEnabled,
+                orbState = jarvisOrbState,
                 policies = appPolicies,
                 logs = automationLogs,
                 onToggleAppPolicy = { app, allowed -> viewModel.toggleAppPolicy(app, allowed) },
                 onSubmitPlan = { plan, approved -> viewModel.submitAutomationPlan(plan, approved) },
                 onConfirmFinalTap = { plan -> viewModel.confirmFinalAutomationTap(plan) },
+                onTapChoice = { idx -> viewModel.tapDetectedAutomationChoice(idx) },
+                onControlMedia = { action -> viewModel.controlMediaAction(action) },
+                onToggleFloatingOrb = { enabled -> viewModel.toggleFloatingOrb(enabled) },
+                onStartRecordingRecipe = { viewModel.startRecipeRecording() },
+                onStopAndSaveRecipe = { name -> viewModel.stopAndSaveRecipe(name) },
+                onRunRecipe = { rec -> viewModel.runAutomationRecipe(rec) },
+                onDeleteRecipe = { id -> viewModel.deleteAutomationRecipe(id) },
                 onClearDebugLog = { viewModel.clearAutomationDebugLog() },
                 onEmergencyStop = { viewModel.triggerAutomationEmergencyStop() },
                 onClearLogs = { viewModel.clearAutomationLogs() },

@@ -383,3 +383,18 @@ data class AppPolicyEntity(
     val allowed: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(
+    tableName = "automation_recipes",
+    indices = [Index(value = ["name"], unique = true)]
+)
+data class AutomationRecipeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val targetPackage: String,
+    val stepsPipe: String, // e.g. "TAP|pkg|Search;;TYPE|pkg|query"
+    val variablesCsv: String = "",
+    val usageCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+

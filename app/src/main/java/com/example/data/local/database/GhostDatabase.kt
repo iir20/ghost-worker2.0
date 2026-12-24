@@ -37,8 +37,9 @@ import org.json.JSONObject
         StandingGoalEntity::class,
         AutomationLogEntity::class,
         AppPolicyEntity::class,
+        AutomationRecipeEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class GhostDatabase : RoomDatabase() {
@@ -479,6 +480,23 @@ abstract class GhostDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS automation_recipes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        targetPackage TEXT NOT NULL,
+                        stepsPipe TEXT NOT NULL,
+                        variablesCsv TEXT NOT NULL,
+                        usageCount INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_automation_recipes_name ON automation_recipes(name)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: GhostDatabase? = null
 
@@ -489,7 +507,7 @@ abstract class GhostDatabase : RoomDatabase() {
                     GhostDatabase::class.java,
                     "ghost_worker_memory.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }
