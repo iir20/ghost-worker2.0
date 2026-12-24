@@ -492,6 +492,7 @@ fun BrainScreen(
                         "ADD_SKILL" -> SignalCyan
                         "INTROSPECTION" -> SignalCyan
                         "DEEP_THINK" -> SignalCyan
+                        "APP_AUTOMATION" -> SignalAmber
                         "ACTION_PLAN" -> SignalAmber
                         "RECEIPT" -> SignalGreen
                         "CLARIFY" -> SignalAmber
@@ -580,12 +581,41 @@ fun BrainScreen(
                                 largeFont -> MaterialTheme.typography.bodyMedium
                                 else -> MaterialTheme.typography.bodySmall
                             }
-                            Text(
-                                text = msg.body,
-                                style = msgStyle,
-                                color = if (isUser) GlyphWhite else GlyphGrey,
-                                softWrap = true,
-                            )
+                            if (msg.body.contains("---THINK_DETAILS---")) {
+                                val parts = msg.body.split("---THINK_DETAILS---", limit = 2)
+                                var expanded by remember(msg.id) { mutableStateOf(false) }
+                                Text(
+                                    text = parts[0].trim(),
+                                    style = msgStyle,
+                                    color = GlyphGrey,
+                                    softWrap = true,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                GhostChipButton(
+                                    label = if (expanded) "HIDE THINKING ▲" else "SHOW THINKING ▼",
+                                    selected = expanded,
+                                    onClick = { expanded = !expanded },
+                                    modifier = Modifier.testTag("brain_thinking_toggle_${msg.id}"),
+                                )
+                                if (expanded) {
+                                    Spacer(Modifier.height(6.dp))
+                                    GhostPanel(borderColor = SignalCyan, backgroundColor = SurfacePanel, padding = 8.dp) {
+                                        Text(
+                                            text = parts.getOrElse(1) { "" }.trim(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GlyphGrey,
+                                            softWrap = true,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = msg.body,
+                                    style = msgStyle,
+                                    color = if (isUser) GlyphWhite else GlyphGrey,
+                                    softWrap = true,
+                                )
+                            }
                             if (!isUser && routeChip == "CHAT" && modelState.lastTtftMs >= 0L && idx == lastAssistantIndex) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(

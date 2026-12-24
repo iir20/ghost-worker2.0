@@ -53,9 +53,13 @@ data class CapabilityPackExport(
  */
 object CapabilityUpdatesEngine {
 
-    const val CURRENT_REGISTRY_VERSION = 2
+    const val CURRENT_REGISTRY_VERSION = 3
 
     val changelogEntries: List<String> = listOf(
+        "NEW (v2.0): Phase 3 App Automation (owner-enabled Accessibility + Overlay STOP + sensitive-screen guard + Facebook/WhatsApp/Messenger/YouTube approval flows)",
+        "NEW (v2.0): FAST / THINK / DEEP_THINK modes with self-questioning, Critic Pass, and collapsible Thinking Card",
+        "NEW (v2.0): Room v4→v5 safe migration (automation logs + per-app allow/deny policies) with zero data loss",
+        "NEW (v2.0): Direct 'open terminal' and 'terminal ls' sandbox routing with real receipts",
         "NEW: Phase 0 IdentityCore (single source of truth + Gap Analysis)",
         "NEW: Phase 1 Chat UX (route/truth/TTFT readouts, Copy/Retry/Regenerate/Edit, STT preview, A+ font)",
         "NEW: Phase 2 Hallucination guards (learning, CPU, smart-speaker, history, pronoun swap)",
@@ -209,6 +213,21 @@ object CapabilityUpdatesEngine {
                 lastVerifiedDate = today,
                 evidenceType = "UNIT TEST (live BD check pending)",
                 optionalToggleKey = "online_search",
+            ),
+            VersionedCapability(
+                id = "app_automation",
+                nameEn = "App Automation (Approval-Gated)",
+                nameBn = "অ্যাপ অটোমেশন (অনুমোদনসহ)",
+                description = "Owner-enabled Accessibility & STOP overlay for Facebook posts, WhatsApp/Messenger drafts, and YouTube search with sensitive-screen auto-stop.",
+                routePhrases = listOf("post on facebook: ...", "whatsapp draft to ...", "youtube search ...", "open automation"),
+                tool = null,
+                guardianLevel = "L3/L4",
+                permissionNeeded = "Accessibility Service + optional Overlay",
+                version = 3,
+                status = if ("accessibility" in disabledOptionalKeys) CapabilityStatus.NEEDS_PERMISSION else CapabilityStatus.NEEDS_PERMISSION,
+                lastVerifiedDate = today,
+                evidenceType = "UNIT TEST (on-device toggle pending)",
+                optionalToggleKey = "accessibility",
             ),
             VersionedCapability(
                 id = "video_editor",

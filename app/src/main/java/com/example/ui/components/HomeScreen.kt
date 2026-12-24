@@ -95,6 +95,7 @@ fun HomeScreen(
     onOpenHealth: () -> Unit = {},
     onOpenCapabilities: () -> Unit = {},
     onOpenThoughts: () -> Unit = {},
+    onOpenAutomation: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -169,7 +170,7 @@ fun HomeScreen(
                             )
                         }
                         Text(
-                            text = "v1.2.0",
+                            text = "v2.0.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = GlyphDim,
                         )
@@ -251,6 +252,16 @@ fun HomeScreen(
                     onClick = onOpenThoughts,
                     modifier = Modifier.weight(1f).testTag("home_open_thoughts"),
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickActionTile(
+                    icon = Icons.Outlined.Bolt,
+                    label = "AUTOMATION",
+                    onClick = onOpenAutomation,
+                    modifier = Modifier.weight(1f).testTag("home_open_automation"),
+                )
+                Spacer(Modifier.weight(1f))
             }
         }
 

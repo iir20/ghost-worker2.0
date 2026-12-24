@@ -360,3 +360,26 @@ data class StandingGoalEntity(
     val active: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "automation_logs")
+data class AutomationLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskTitle: String,
+    val targetPackage: String,
+    val draftText: String,
+    val status: String, // AWAITING_APPROVAL, APPROVED, STOPPED_SENSITIVE, STOPPED_OWNER, NEEDS_ACCESSIBILITY, DENIED_APP
+    val receiptSummary: String,
+    val timestamp: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+    tableName = "app_automation_policies",
+    indices = [Index(value = ["packageName"], unique = true)]
+)
+data class AppPolicyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val displayName: String,
+    val allowed: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+)

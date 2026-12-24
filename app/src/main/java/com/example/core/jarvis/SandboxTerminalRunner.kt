@@ -122,7 +122,7 @@ object SandboxTerminalRunner {
                 appendLine("SANDBOX_ROOT=${sandboxRoot.name}/ (app-private)")
                 appendLine("SUBDIRS=${SandboxWorkspace.SUBDIRS.joinToString(",")}")
                 appendLine("SANDBOX_BYTES=${SandboxWorkspace.dirSizeBytes(sandboxRoot)}")
-                appendLine("NETWORK=DISABLED (no INTERNET permission)")
+                appendLine("NETWORK=SANDBOXED (app INTERNET is opt-in Online Search only, OFF by default)")
                 appendLine("ROOT_ACCESS=NO")
                 appendLine("LINUX_PROOT=NOT BUNDLED (honest deterministic runner only)")
                 append("TERMUX_BRIDGE=${if (termuxInstalled) "TERMUX INSTALLED (intent bridge requires approval)" else "TERMUX NOT INSTALLED"}")

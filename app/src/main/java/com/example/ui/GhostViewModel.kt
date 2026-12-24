@@ -28,10 +28,15 @@ import com.example.core.search.WebSearchResponse
 import com.example.data.local.database.JarvisMemoryEntity
 import com.example.data.local.database.ReminderEntity
 import com.example.data.local.database.SearchHistoryEntity
+import com.example.core.jarvis.AutomationApp
+import com.example.core.jarvis.AutomationPlan
 import com.example.core.jarvis.CapabilityHealthReport
 import com.example.core.jarvis.CapabilityUpdatesEngine
+import com.example.core.jarvis.GhostAccessibilityService
 import com.example.core.jarvis.SelfStateSnapshot
 import com.example.core.jarvis.ThinkingSystem
+import com.example.data.local.database.AppPolicyEntity
+import com.example.data.local.database.AutomationLogEntity
 import com.example.data.local.database.SelfReportEntity
 import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
@@ -80,6 +85,7 @@ enum class JarvisOverlay {
     HEALTH,
     CAPABILITIES,
     THOUGHTS,
+    AUTOMATION,
 }
 
 class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
@@ -227,6 +233,18 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
 
     val standingGoals: StateFlow<List<StandingGoalEntity>> =
         repo.standingGoals.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val automationLogs: StateFlow<List<AutomationLogEntity>> =
+        repo.automationLogs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val appPolicies: StateFlow<List<AppPolicyEntity>> =
+        repo.appPolicies.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val accessibilityConnected: StateFlow<Boolean> = GhostAccessibilityService.connected
+    val activeScreenPackage: StateFlow<String> = GhostAccessibilityService.activePackage
+    val lastScreenSummary: StateFlow<List<String>> = GhostAccessibilityService.lastScreenSummary
+    val lastSensitiveStop: StateFlow<String?> = GhostAccessibilityService.lastSensitiveStop
+    val activeAutomationPlan: StateFlow<AutomationPlan?> = GhostAccessibilityService.activePlan
 
     private val _capabilityHealthReport = MutableStateFlow<CapabilityHealthReport?>(null)
     val capabilityHealthReport: StateFlow<CapabilityHealthReport?> = _capabilityHealthReport.asStateFlow()
@@ -845,6 +863,7 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
             "open_self_report" -> openJarvisOverlay(JarvisOverlay.SELF_REPORT)
             "open_capabilities" -> openJarvisOverlay(JarvisOverlay.CAPABILITIES)
             "open_thoughts" -> openJarvisOverlay(JarvisOverlay.THOUGHTS)
+            "open_automation" -> openJarvisOverlay(JarvisOverlay.AUTOMATION)
             "open_settings" -> selectTab(GhostTab.SETTINGS)
             "open_files" -> selectTab(GhostTab.FILES)
             "ask_about_me" -> submitCommand("what do you know about me")
@@ -1233,6 +1252,34 @@ class GhostViewModel(private val repo: GhostRepository) : ViewModel() {
         viewModelScope.launch {
             repo.clearAllThoughts()
             emitToast("Thought & Decision Log cleared.")
+        }
+    }
+
+    // --- Phase 3 (v2.0): App Automation Controls ---
+
+    fun toggleAppPolicy(app: AutomationApp, allowed: Boolean) {
+        viewModelScope.launch {
+            repo.setAppPolicyAllowed(app, allowed)
+            emitToast("${app.displayName}: ${if (allowed) "ALLOWED" else "DENIED"} for automation.")
+        }
+    }
+
+    fun submitAutomationPlan(plan: AutomationPlan, ownerApproved: Boolean) {
+        viewModelScope.launch {
+            val res = repo.submitAutomationPlan(plan, ownerApproved)
+            emitToast("${res.targetApp.displayName}: ${res.status}")
+        }
+    }
+
+    fun triggerAutomationEmergencyStop() {
+        GhostAccessibilityService.triggerEmergencyStop()
+        emitToast("Automation STOPPED immediately.")
+    }
+
+    fun clearAutomationLogs() {
+        viewModelScope.launch {
+            repo.clearAutomationLogs()
+            emitToast("Automation receipt log cleared.")
         }
     }
 

@@ -41,6 +41,8 @@ import com.example.data.local.database.SearchHistoryEntity
 import com.example.data.local.database.SelfReportEntity
 import com.example.data.local.database.SkillEntity
 import com.example.data.local.database.SkillProposalEntity
+import com.example.data.local.database.AppPolicyEntity
+import com.example.data.local.database.AutomationLogEntity
 import com.example.data.local.database.StandingGoalEntity
 import com.example.data.local.database.TerminalLogEntity
 import com.example.data.local.database.ThoughtLogEntity
@@ -48,6 +50,9 @@ import com.example.data.local.database.WorkflowEntity
 import com.example.data.local.database.WorkflowRunEntity
 import com.example.core.jarvis.ActionGrounding
 import com.example.core.jarvis.ActionTaskState
+import com.example.core.jarvis.AppAutomationEngine
+import com.example.core.jarvis.AutomationApp
+import com.example.core.jarvis.AutomationPlan
 import com.example.core.jarvis.CapabilityRegistry
 import com.example.core.jarvis.CapabilityUpdatesEngine
 import com.example.core.jarvis.ChatPromptBuilder
@@ -55,6 +60,7 @@ import com.example.core.jarvis.ChatRouteType
 import com.example.core.jarvis.ChatRouter
 import com.example.core.jarvis.CuriosityEngine
 import com.example.core.jarvis.DeterministicRouter
+import com.example.core.jarvis.GhostAccessibilityService
 import com.example.core.jarvis.GhostReflectionWorker
 import com.example.core.jarvis.IdentityCore
 import com.example.core.jarvis.JarvisCoordinator
@@ -68,6 +74,7 @@ import com.example.core.jarvis.PendingPlanItem
 import com.example.core.jarvis.SelfStateSnapshot
 import com.example.core.jarvis.SkillEngine
 import com.example.core.jarvis.SpeechTextSanitizer
+import com.example.core.jarvis.ThinkingMode
 import com.example.core.jarvis.ThinkingSystem
 import com.example.core.jarvis.TtsVoiceInfo
 import com.example.domain.model.JarvisToolRegistry
@@ -178,6 +185,8 @@ class GhostRepository(
     val userPrefs: Flow<GhostUserPrefs> = preferences.prefsFlow
     val thoughtLogs: Flow<List<ThoughtLogEntity>> = database.thoughtLogDao().observeRecent()
     val standingGoals: Flow<List<StandingGoalEntity>> = database.standingGoalDao().observeAll()
+    val automationLogs: Flow<List<AutomationLogEntity>> = database.automationDao().observeLogs()
+    val appPolicies: Flow<List<AppPolicyEntity>> = database.automationDao().observePolicies()
     val modelState: StateFlow<ModelRuntimeState> = llmProvider.state
 
     val jarvis: JarvisCoordinator = JarvisCoordinator(context, database, preferences)
@@ -1163,6 +1172,7 @@ class GhostRepository(
 
                 ChatRouteType.DEEP_THINK -> {
                     val goal = decision.plannerCommand.orEmpty().ifBlank { text }
+                    val mode = if (decision.reason == "medium_think") ThinkingMode.THINK else ThinkingMode.DEEP_THINK
                     val memCount = database.jarvisMemoryDao().getAll().size
                     val bat = jarvis.device.readBattery()
                     val plan = ThinkingSystem.buildDeepThinkPlan(
@@ -1172,12 +1182,13 @@ class GhostRepository(
                         batteryPercent = bat.percent,
                         batteryTempC = bat.temperatureC,
                         availableRamBytes = hardware.availableRamBytes,
+                        mode = mode,
                     )
                     val stepsStr = plan.steps.joinToString("\n") { "${it.index}. [${it.stage}] ${it.detail}" }
                     database.thoughtLogDao().insert(
                         ThoughtLogEntity(
                             goal = goal,
-                            mode = "DEEP_THINK",
+                            mode = mode.name,
                             stepsText = stepsStr,
                             toolChosen = plan.options.firstOrNull()?.commandHint ?: "guard",
                             risk = if (plan.pausedByGuard) "THERMAL/BATTERY GUARD" else "Approval-gated",
@@ -1186,21 +1197,68 @@ class GhostRepository(
                             lesson = plan.lessonHint,
                         )
                     )
-                    val optText = if (plan.options.isEmpty()) "" else {
-                        "\n\nOptions:\n" + plan.options.joinToString("\n") { "• ${it.title}: ${it.tradeOff}" }
-                    }
-                    val body = "${plan.guardReason ?: "DEEP THINK PLAN (8 structured steps):"}\n$stepsStr$optText\n\nConfidence: ${plan.confidence.level.label} — ${plan.confidence.reason}"
-                    val actionBtns = plan.options.take(2).joinToString(",") { "open_thoughts|View Decision Log" }
+                    val body = ThinkingSystem.formatThinkingCardBody(plan)
                     commandDao.insert(
                         CommandMessageEntity(
                             role = "DEEP_THINK",
-                            title = if (plan.pausedByGuard) "DEEP THINK // PAUSED" else "DEEP THINK // PLAN",
+                            title = if (plan.pausedByGuard) "${mode.label} // PAUSED" else "${mode.label} // PLAN",
                             body = body,
-                            toolsUsed = if (actionBtns.isNotBlank()) "cap_actions:open_thoughts|Open Decision Log,open_files|Open Files" else "deep_think",
+                            toolsUsed = "cap_actions:open_thoughts|Open Decision Log,open_files|Open Files",
                             permissionLevel = PermissionLevel.L1_ANALYZE.code,
                             truthLabel = TruthLabel.VERIFIED.code,
-                            engineLabel = "THINKING SYSTEM",
-                            sourceCitation = "Saved to Room thought_logs",
+                            engineLabel = "THINKING ENGINE v2",
+                            sourceCitation = "Saved to Room thought_logs (${plan.criticChecks.count { it.passed }}/${plan.criticChecks.size} critic)",
+                        )
+                    )
+                    return@withContext
+                }
+
+                ChatRouteType.APP_AUTOMATION -> {
+                    val plan = AppAutomationEngine.matchAutomationRequest(text)
+                    if (plan == null) {
+                        commandDao.insert(
+                            CommandMessageEntity(
+                                role = "APP_AUTOMATION",
+                                title = "AUTOMATION // CONTROL PANEL",
+                                body = "Opening App Automation. Owner-enabled Accessibility & STOP overlay required. Sensitive screens (password, OTP, banking) always auto-stop.",
+                                toolsUsed = "cap_actions:open_automation|Open Automation",
+                                permissionLevel = PermissionLevel.L0_READ.code,
+                                truthLabel = TruthLabel.VERIFIED.code,
+                                engineLabel = "AUTOMATION ENGINE",
+                                sourceCitation = "Accessibility connected=${GhostAccessibilityService.connected.value}",
+                            )
+                        )
+                        return@withContext
+                    }
+                    val allowed = getAllowedAutomationPackages()
+                    val guarded = AppAutomationEngine.evaluateExecutionGuard(
+                        plan = plan,
+                        accessibilityEnabled = GhostAccessibilityService.connected.value,
+                        allowedPackages = allowed,
+                        screenNodes = GhostAccessibilityService.lastNodes.value,
+                        ownerApproved = false,
+                    )
+                    GhostAccessibilityService.setPendingPlan(guarded)
+                    database.automationDao().insertLog(
+                        AutomationLogEntity(
+                            taskTitle = guarded.taskTitle,
+                            targetPackage = guarded.targetApp.packageName,
+                            draftText = guarded.draftText,
+                            status = guarded.status,
+                            receiptSummary = guarded.receiptSummary,
+                        )
+                    )
+                    val stepsPreview = guarded.steps.joinToString("\n") { "${it.index}. [${it.action}] ${it.targetLabel}" }
+                    commandDao.insert(
+                        CommandMessageEntity(
+                            role = "APP_AUTOMATION",
+                            title = "AUTOMATION // ${guarded.status}",
+                            body = "${guarded.taskTitle}\n${guarded.receiptSummary}\n\nSteps:\n$stepsPreview",
+                            toolsUsed = "cap_actions:open_automation|Review & Approve in Automation",
+                            permissionLevel = PermissionLevel.L3_EXEC.code,
+                            truthLabel = TruthLabel.VERIFIED.code,
+                            engineLabel = "AUTOMATION ENGINE",
+                            sourceCitation = "app=${guarded.targetApp.packageName} · approval required",
                         )
                     )
                     return@withContext
@@ -3493,6 +3551,52 @@ class GhostRepository(
 
     suspend fun deleteStandingGoal(id: Long) = withContext(Dispatchers.IO) {
         database.standingGoalDao().deleteById(id)
+    }
+
+    // --- Phase 3 (v2.0): App Automation Policies & Receipts ---
+
+    suspend fun getAllowedAutomationPackages(): Set<String> = withContext(Dispatchers.IO) {
+        val saved = database.automationDao().getPolicies().associateBy { it.packageName }
+        AutomationApp.entries.filter { app ->
+            saved[app.packageName]?.allowed ?: app.defaultAllowed
+        }.map { it.packageName }.toSet()
+    }
+
+    suspend fun setAppPolicyAllowed(app: AutomationApp, allowed: Boolean) = withContext(Dispatchers.IO) {
+        database.automationDao().upsertPolicy(
+            AppPolicyEntity(
+                packageName = app.packageName,
+                displayName = app.displayName,
+                allowed = allowed,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun submitAutomationPlan(plan: AutomationPlan, ownerApproved: Boolean): AutomationPlan = withContext(Dispatchers.IO) {
+        val allowed = getAllowedAutomationPackages()
+        val guarded = AppAutomationEngine.evaluateExecutionGuard(
+            plan = plan,
+            accessibilityEnabled = GhostAccessibilityService.connected.value,
+            allowedPackages = allowed,
+            screenNodes = GhostAccessibilityService.lastNodes.value,
+            ownerApproved = ownerApproved,
+        )
+        GhostAccessibilityService.setPendingPlan(guarded)
+        database.automationDao().insertLog(
+            AutomationLogEntity(
+                taskTitle = guarded.taskTitle,
+                targetPackage = guarded.targetApp.packageName,
+                draftText = guarded.draftText,
+                status = guarded.status,
+                receiptSummary = guarded.receiptSummary,
+            )
+        )
+        guarded
+    }
+
+    suspend fun clearAutomationLogs() = withContext(Dispatchers.IO) {
+        database.automationDao().clearLogs()
     }
 
     suspend fun setChatLargeFont(large: Boolean) = preferences.setChatLargeFont(large)

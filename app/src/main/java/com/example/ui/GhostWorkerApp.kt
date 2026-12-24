@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.storage.AllFilesAccessHelper
 import com.example.ui.components.ActivityScreen
 import com.example.core.jarvis.CapabilityUpdatesEngine
+import com.example.ui.components.AppAutomationScreen
 import com.example.ui.components.BrainScreen
 import com.example.ui.components.CapabilityUpdatesScreen
 import com.example.ui.components.DocumentViewerSheet
@@ -156,6 +157,13 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
     val capabilityHealthReport by viewModel.capabilityHealthReport.collectAsStateWithLifecycle()
     val selfState by viewModel.selfState.collectAsStateWithLifecycle()
     val nightReport by viewModel.nightReport.collectAsStateWithLifecycle()
+    val automationLogs by viewModel.automationLogs.collectAsStateWithLifecycle()
+    val appPolicies by viewModel.appPolicies.collectAsStateWithLifecycle()
+    val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val activeScreenPackage by viewModel.activeScreenPackage.collectAsStateWithLifecycle()
+    val lastScreenSummary by viewModel.lastScreenSummary.collectAsStateWithLifecycle()
+    val lastSensitiveStop by viewModel.lastSensitiveStop.collectAsStateWithLifecycle()
+    val activeAutomationPlan by viewModel.activeAutomationPlan.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -381,6 +389,23 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
             )
             return
         }
+        JarvisOverlay.AUTOMATION -> {
+            AppAutomationScreen(
+                accessibilityConnected = accessibilityConnected,
+                activePackage = activeScreenPackage,
+                screenSummary = lastScreenSummary,
+                sensitiveStopReason = lastSensitiveStop,
+                activePlan = activeAutomationPlan,
+                policies = appPolicies,
+                logs = automationLogs,
+                onToggleAppPolicy = { app, allowed -> viewModel.toggleAppPolicy(app, allowed) },
+                onSubmitPlan = { plan, approved -> viewModel.submitAutomationPlan(plan, approved) },
+                onEmergencyStop = { viewModel.triggerAutomationEmergencyStop() },
+                onClearLogs = { viewModel.clearAutomationLogs() },
+                onClose = { viewModel.closeJarvisOverlay() },
+            )
+            return
+        }
         JarvisOverlay.NONE -> Unit
     }
 
@@ -500,6 +525,7 @@ fun GhostWorkerApp(viewModel: GhostViewModel) {
                                     onOpenHealth = { viewModel.openJarvisOverlay(JarvisOverlay.HEALTH) },
                                     onOpenCapabilities = { viewModel.openJarvisOverlay(JarvisOverlay.CAPABILITIES) },
                                     onOpenThoughts = { viewModel.openJarvisOverlay(JarvisOverlay.THOUGHTS) },
+                                    onOpenAutomation = { viewModel.openJarvisOverlay(JarvisOverlay.AUTOMATION) },
                                 )
 
                                 GhostTab.FILES -> FilesScreen(

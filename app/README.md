@@ -1,92 +1,119 @@
-# GHOST//WORKER
+# GHOST//WORKER (v2.0)
 
-> **Offline-first, native Android (Kotlin / Jetpack Compose M3) AI file agent and local LLM companion for Nothing Phone 3a (8GB/256GB, Snapdragon 7s Gen 3).**
-
----
-
-## What It Is
-GHOST//WORKER is a local-first intelligence agent. All AI inference runs strictly on-device via the embedded ARM64-v8a `llama.cpp` JNI runtime (**Qwen2.5-1.5B-Instruct Q4_K_M**). Network permissions (`INTERNET`, `ACCESS_NETWORK_STATE`) are included **strictly for the owner-controlled, opt-in Online Search toggle (OFF by default)** — with zero cloud AI, zero telemetry, and zero background traffic when OFF. File management uses Storage Access Framework (SAF) multi-folder trees, MediaStore, and optional `MANAGE_EXTERNAL_STORAGE` for sideloaded personal power-user builds.
+> **A local-first Android AI agent (Kotlin / Jetpack Compose M3) built for Nothing Phone 3a (8GB/256GB, Snapdragon 7s Gen 3).**
+> Turns a local **Qwen2.5-1.5B-Instruct Q4_K_M GGUF** file into an honest, inspectable, approval-gated companion (**Jarvis**) with memory, curiosity, structured thinking, voice, sandbox tools, file intelligence, opt-in web search, and owner-controlled app automation.
 
 ---
 
-## Proven Engine Defaults & Architecture
-- **Inference Engine:** `llama.cpp v1.2.0` (armv8.2-a + dotprod), proven active defaults `fa=AUTO (-1)`, `b/ub=16/16`, `thr=4`, `ctx=1024`. Prior Nothing Phone 3a baseline: RAW completion `10.5 tok/s`, TTFT `180ms`.
-- **Core Modules:** Home, Files, Brain, Workflows, Memory, Activity/Log, Skills, Terminal, Self-Report, Config.
-- **Security & Approval:** Guardian L0–L4 authorization gates, strict Action Grounding ("no receipt, no action claim"), Android Keystore AES-GCM-256 encrypted storage for optional search API keys (`SecureKeyStore`), and SAF path overlap deduplication (1000 double-counted mirror files collapsed to 575 unique).
-- **Voice Jarvis:** Natural male voice preference (`en-GB` preferred, pitch `0.85`, rate `0.95`), script-aware text sanitizer (Bangla Unicode runs separated from English phonemes), push-to-talk on-device STT, and voice audition/verdict system.
+## Vision & IdentityCore
+- **Name:** Jarvis inside **GHOST//WORKER** (single source of truth: `IdentityCore`).
+- **Owner & Device:** Built by Ratul for Nothing Phone 3a (local-first; not created by Anthropic, OpenAI, Microsoft, or Google).
+- **Brain:** `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` running locally on CPU/RAM via ARM64 `llama.cpp` JNI (`fa=AUTO (-1)`, `b/ub=16/16`, `thr=4`, `ctx=1024`).
+- **Honesty Principle:** Never claims consciousness, feelings, a soul, smart-home control, silent rewrites, or live internet data when Online Search is OFF. Every tool action requires a real receipt.
 
 ---
 
-## Features & Verification Status (Updated 23 Dec 2026)
+## Architecture (v2.0)
 
-| Feature | Status | Notes |
-| :--- | :--- | :--- |
-| **Local GGUF Chat & Memory** | `PROVEN ON DEVICE` *(baseline)* | Qwen2.5-1.5B-Instruct Q4_K_M, strict ChatML template, source/date memory recall. |
-| **Organise Music by Language** | `PROVEN ON DEVICE` *(baseline)* | Scans `Download/snaptube/snaptube audio`, classifies into `Bangla / English / Hindi / Unknown`. |
-| **SAF & Overlap Handling** | `PROVEN ON DEVICE` *(baseline)* | Subtree auth matching, canonical deduplication across overlapping mirrors, 0 false duplicates. |
-| **Voice Jarvis (TTS & STT)** | `PROVEN ON DEVICE` *(baseline)* | Natural male prosody, script splitter, push-to-talk on-device speech recognition. |
-| **Terminal Sandbox** | `PROVEN ON DEVICE` *(baseline)* | Allow-listed shell commands, approval queue, terminal log inspection. |
-| **Capability Honesty & Identity (EN/BN/Banglish)** | `PENDING ON-DEVICE VERIFICATION` | Tool-derived `CapabilityRegistry`, deterministic identity/creator/origin/model (`Qwen2.5-1.5B-Instruct`), self-update/terminal/skills CTA buttons. Covered by JVM unit tests (`CapabilityHonestyTest`). |
-| **Action Grounding & Offline Claim Guard** | `PENDING ON-DEVICE VERIFICATION` | Blocks placeholder leaks (`[insert ...]`), wrong origins (Microsoft/Anthropic/OpenAI/Google/Meta), human claims, false capability denials, fabricated URLs without receipt, and false web/smart-home/email claims; logs `ACTION_GUARD` events for reflection. |
-| **Deterministic Device Facts & Follow-Up Context** | `PENDING ON-DEVICE VERIFICATION` | Real `Build.MODEL`, date/time (`Asia/Dhaka` / device TZ), battery/health, storage, RAM, Android/app version. Keeps last 2 messages verbatim for follow-ups (`why`, `kno`, `then?`). Memory injected only when relevant. |
-| **Curiosity Flow (12 Deep Topics)** | `PENDING ON-DEVICE VERIFICATION` | One contextual question at a time, auto-saves chat personal facts (`source=curiosity`), deletable `MEMORY SAVED` card, truthful profile summary admitting unknowns. |
-| **Opt-In Online Search (OFF by Default)** | `PENDING ON-DEVICE VERIFICATION` | Toggle in CONFIG with EN/BN confirmation dialog. Provider chain: optional Keystore-encrypted keys (Brave/Tavily/Serper) → DuckDuckGo Lite → Wikipedia API (`en`/`bn`). Top-3 page readable excerpt with paywall note, cache (`CACHED` + timestamp), deletable history, strict `[1][2]` URL verification, `ONLINE SOURCE` badge. **Live Bangladesh network reachability requires on-device testing.** |
-| **Offline Skills Pack** | `PENDING ON-DEVICE VERIFICATION` | Timer, world clock, offline solar prayer times (owner-selectable location), Bongabdo Bangla date, notes, to-do, taka expense tracker, habits, clipboard vault, recursive-descent calculator, unit converter (refuses live currency offline), battery health, sensors, torch SOS, approval-gated dial/SMS/calendar/share intents. |
-| **File Intelligence** | `PENDING ON-DEVICE VERIFICATION` | Storage X-ray, Smart Rename preview (cleans SnapTube/YouTube clutter), music playlists by language folder, APK finder, pure-Kotlin zip/unzip helpers (with zip-slip protection). |
+```text
+User Input (Text / Bangla / Banglish / Voice STT Preview)
+          │
+          ▼
+   ┌──────────────┐
+   │  ChatRouter  │  (deterministic-first, confidence-ordered)
+   └──────┬───────┘
+          ├── IDENTITY / CAPABILITY / GAP_ANALYSIS  ──▶ IdentityCore + CapabilityUpdatesEngine (v3)
+          ├── THINK / DEEP_THINK                    ──▶ ThinkingSystem (Self-Questions + Critic Pass + Thermal/Battery Guard)
+          ├── INTROSPECTION                         ──▶ ThoughtLog + SelfStateSnapshot (NOT feelings) + Night Consolidation
+          ├── APP_AUTOMATION                        ──▶ AppAutomationEngine + GhostAccessibilityService (Owner-Enabled, Sensitive-Screen Stop)
+          ├── CURIOSITY / MEMORY                    ──▶ CuriosityEngine (12 topics, EN/Banglish auto-save, Room DB)
+          ├── DETERMINISTIC / TERMINAL / SKILLS     ──▶ JarvisCoordinator + SandboxTerminalRunner + SkillEngine (Lane A/B)
+          ├── ONLINE_SEARCH (opt-in, OFF default)   ──▶ WebSearchEngine (Keystore-encrypted keys + DDG Lite + Wikipedia, cited URLs)
+          └── CHAT (local GGUF inference)           ──▶ LocalLlamaProvider + ActionGrounding Post-Guard (no hallucinated actions/claims)
+
+Persistence: Room DB v5 (safe migrations 1→2→3→4→5, zero data loss) + DataStore prefs + Android Keystore AES-GCM-256
+Security:    Guardian L0–L4 approval gates, sensitive-screen auto-stop, per-app allow/deny policy, SHA-256 pack verification
+```
 
 ---
 
-## Recent Fixes — 23 Dec 2026 (Owner Evidence Remediation)
+## Capabilities & Verification Status (24 Dec 2026 — v2.0)
 
-| Issue Observed (Nothing Phone 3a, 23 Dec 2026) | Root Cause | Fix Applied | Verification |
+> Verification states are kept strictly separate: `PROVEN ON DEVICE` (Nothing Phone 3a baseline), `UNIT TESTED` (JVM/Robolectric), `BUILT` (compiles, UI pending device check), `PLANNED` (not bundled yet).
+
+| Capability | Category | Status | On-Device (Nothing Phone 3a) |
 | :--- | :--- | :--- | :--- |
-| "what can you do for me" / "can you search in web" invented web search & smart-home | Capability questions fell through to free chat | Deterministic `CapabilityRegistry` derived from `JarvisToolRegistry` + `ActionGrounding` false-claim blocker | Unit tested · Needs on-device check |
-| "device model" / "today's date" returned web claim or `[insert today's date]` | Missing `JarvisCoordinator` branches for `device_model`, `current_date`, etc. | Real `Build`, timezone-aware clock, `BatteryManager`, `StatFs` handlers + bracket-placeholder guard | Unit tested · Needs on-device check |
-| "why" after date forgot previous answer | Context trimmer dropped prior `DETERMINISTIC` answer | Last 2 history messages anchored verbatim including `DETERMINISTIC`/`CAPABILITY`/`IDENTITY` roles | Unit tested · Needs on-device check |
-| Bangla "তুমি কে" / creator / origin hallucinated | Identity phrases fell through to smalltalk/chat | Deterministic EN/BN/Banglish identity, creator (dynamic `owner_name`), model (`Qwen2.5-1.5B-Instruct`), and limitations handlers + guard | Unit tested · Needs on-device check |
-| Irrelevant `MEMORY USED` pill & slow chat prefix | Loose memory selection & verbose system prompt | Strict relevance gating; compact `< 60`-token system prompt | Unit tested · Needs on-device check |
+| **Local GGUF Chat & Memory** | CAN | `PROVEN ON DEVICE` *(baseline)* | Baseline verified (RAW `10.5 tok/s`, TTFT `180ms`) |
+| **Organise Music by Language** | CAN | `PROVEN ON DEVICE` *(baseline)* | Verified on `Download/snaptube/snaptube audio` |
+| **SAF & Overlap Handling** | CAN | `PROVEN ON DEVICE` *(baseline)* | Canonical dedupe across mirror roots |
+| **Voice Jarvis (Male TTS & STT)** | CAN | `PROVEN ON DEVICE` *(baseline)* | Male prosody + script sanitizer; editable STT preview `NOT VERIFIED` |
+| **Sandbox Terminal (`open terminal`, `terminal ls`)** | CAN | `UNIT TESTED` | Baseline screen proven; new `terminal ls` & `open terminal` routing `NOT VERIFIED` |
+| **IdentityCore & Gap Analysis (EN/BN/Banglish)** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Thinking Engine v2 (`FAST`/`THINK`/`DEEP_THINK` + Critic Pass)** | CAN | `UNIT TESTED` | Collapsible card + thermal/battery guard `NOT VERIFIED` |
+| **Consciousness-Honest Thoughts & Standing Goals** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Curiosity (12 topics, EN/Banglish auto-save, restart recall)** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Lane A/B Skills Builder, Enable/Disable, Delete, Stats** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Capability Updates v3 (Health Check + SHA-256 Pack)** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Opt-In Online Search (OFF by default)** | CAN (opt-in) | `UNIT TESTED` | Live Bangladesh network reachability `NOT VERIFIED` |
+| **App Automation (FB/WA/Messenger/YT, approval + STOP)** | CAN (needs toggle) | `UNIT TESTED` | Accessibility + Overlay live taps `NOT VERIFIED` |
+| **File Intelligence (Storage X-ray, Smart Rename, APK Finder)** | CAN | `UNIT TESTED` | `NOT VERIFIED` |
+| **Room Safe Migrations (1→2→3→4→5)** | CORE | `UNIT TESTED` | Live upgrade on device `NOT VERIFIED` |
+| **Consciousness / Feelings / Soul** | CANNOT | Honest refusal | Offers Reflection skill instead |
+| **Smart-Home Control / Silent Calls or SMS** | CANNOT | Gap card / L4 block | No integration; Dialer/SMS open confirmation UI only |
+| **Video Editing / Local Image Gen / Vision OCR** | CANNOT (yet) | `PLANNED` | Needs Lane B native runtime (Media3/FFmpeg / ML Kit / mmproj) |
+| **Silent Core Self-Rewrite** | CANNOT | Lane B only | Requires patch proposal + CI build + owner install |
 
 ---
 
-## Multi-Phase Upgrade Status (v1.2.0 — 23 Dec 2026)
+## Permissions Table (Honest & Owner-Controlled)
 
-| Phase | Scope | Status | On-Device |
-| :--- | :--- | :--- | :--- |
-| **Phase 0 — Identity Core** | Single-source `IdentityCore`, EN/BN/Banglish self/runtime/CPU/APK answers, Gap Analysis cards | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 1 — Chat Interface** | Context/memory/online/lang/`A+` bar, TTFT/tok/s readout, Copy/Retry/Regenerate/Edit/Wrong-Route chips, editable STT transcript preview | `BUILT` | `NOT VERIFIED` |
-| **Phase 2 — Hallucination Reduction** | `false_learning`, `smart_speaker_boilerplate`, `cpu_denial`, `consciousness_claim` guards; `review_history`, `scan_photo`, `write about myself`, `who is X` routing | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 3 — Curiosity Improvement** | 12 topics, skips known keys, EN + Banglish fact auto-save (`ami ... bhalobashi`), profile summary, daily brief preference | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 4 — Self-Improvement / Skills** | Lane A/B builder dialog, `"tool lagbe"` missing-tool honesty, consciousness skill refusal, enable/disable/delete/stats UI | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 5 — Capability Updates System** | Versioned registry, health check removing broken caps, once-only new-build card, optional toggles, SHA-256 JSON pack export/import | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 6 — Consciousness + Thoughts** | Honest non-sentience, inspectable/deletable `ThoughtLogEntity`, `SelfStateSnapshot` (NOT feelings), `StandingGoalEntity`, night consolidation (off by default) | `UNIT TESTED` | `NOT VERIFIED` |
-| **Phase 6B — Thinking System** | `FAST` vs `DEEP THINK` 8-step planner, options + trade-offs, confidence scoring, thermal (`>=42°C`) & battery (`<=15%`) guard using live battery telemetry | `UNIT TESTED` | `NOT VERIFIED` |
-
----
-
-## Model Setup
-1. Download official GGUF: **Qwen2.5-1.5B-Instruct-Q4_K_M.gguf** from Hugging Face.
-2. In app, tap **Install / Verify**, pick the `.gguf` file (or copy to app-private storage).
-3. Proven default inference config: `fa=AUTO (-1)`, batch/ubatch `16/16`, threads `4`, context `1024`.
-
----
-
-## Permissions Table
-
-| Permission | Type | Why It Is Requested |
+| Permission / Service | Type | Purpose & Safety |
 | :--- | :--- | :--- |
-| `INTERNET` | Normal (Install-time) | **Opt-in Online Search only (OFF by default).** Zero requests leave the device while the Online Search toggle in CONFIG is OFF. |
-| `ACCESS_NETWORK_STATE` | Normal (Install-time) | Checks connectivity / airplane mode before attempting an opt-in web search. |
-| `POST_NOTIFICATIONS` | Runtime (API 33+) | Optional notifications when background or pending workflow execution completes. |
-| `RECORD_AUDIO` | Dangerous (Runtime) | Requested *only* when you tap the push-to-talk mic button. |
-| `MANAGE_EXTERNAL_STORAGE` | Special (Optional) | ZArchiver-style All Files Access for power-user shared storage scans (SAF multi-folder always active as fallback). |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Normal | **Strictly for opt-in Online Search (OFF by default).** Zero network traffic while OFF; personal memories never leave the device. |
+| `BIND_ACCESSIBILITY_SERVICE` (`GhostAccessibilityService`) | Owner-enabled | **Phase 3 App Automation only.** Reads screen nodes locally, hard-blocks banking/payment packages (bKash, Nagad, PayPal, etc.), auto-stops on password/OTP/PIN fields, requires owner approval before Post/Send. |
+| `SYSTEM_ALERT_WINDOW` | Optional owner-enabled | Floating emergency STOP overlay during live app automation. |
+| `RECORD_AUDIO` | Runtime (on tap) | Requested only when tapping Push-to-Talk mic; shows editable transcript before send. |
+| `POST_NOTIFICATIONS` | Runtime (API 33+) | Background scan and workflow alerts. |
+| `MANAGE_EXTERNAL_STORAGE` | Special (Optional) | ZArchiver-style storage scan for sideloaded personal builds (SAF multi-folder always works as fallback). |
+| `SET_ALARM` | Normal | Opens system Clock alarm intent. |
 
 ---
 
-## Safety & Honesty Rules
-1. **No Action Claim Without Receipt:** Free-chat generation cannot promise or claim device changes, web searches, or URLs without a verified tool/online receipt.
-2. **Explicit Approval:** No file moves, renames, deletes, skill edits, or dial/SMS/calendar intents occur without owner approval.
-3. **Duplicate Protection:** Overlapping root mirrors are excluded from duplicate deletion proposals.
-4. **Local Privacy by Default:** All AI inference, memory, Room v4 database, logs, and file scans stay 100% on-device. When Online Search is explicitly turned ON, only the sanitized search query is sent (never owner memories), and optional provider API keys are stored encrypted via Android Keystore AES-GCM-256.
+## Privacy & Safety Rules
+1. **No Receipt, No Claim:** Free-chat replies cannot claim device actions, live web results, learning new weights, cloud CPU denial, or sentience (`ActionGrounding` blocks & logs them).
+2. **Owner Approval Everywhere:** File moves/renames/deletes, skill edits, online search, and external app posts/messages require explicit approval.
+3. **Sensitive-Screen Hard Stop:** Password fields, OTP/PIN prompts, Settings, and banking apps automatically halt automation.
+4. **Encrypted Optional Keys:** Search provider API keys (Brave/Tavily/Serper) stay encrypted via Android Keystore AES-GCM-256.
+5. **Local Backups:** Full JSON backup/restore (`ghostworker_backup.json`) and SHA-256 verified capability packs (`ghostworker_cap_pack.json`).
 
 ---
-*Date: 23 December 2026 · Version 1.2.0 · License: MIT / Apache 2.0*
+
+## Model Setup & Build / CI
+1. Download **Qwen2.5-1.5B-Instruct-Q4_K_M.gguf** from Hugging Face.
+2. In app: **Install / Verify** → pick `.gguf` (or copy to app-private storage). Defaults: `fa=AUTO (-1)`, `b/ub=16/16`, `thr=4`, `ctx=1024`.
+3. **CI / Native `.so`:** ARM64 `libghost_llama.so` builds in GitHub Actions (`.github/workflows/android.yml`), not in lightweight cloud containers without NDK.
+4. **Unit Tests:** `./gradlew :app:testDebugUnitTest` (JVM + Robolectric SDK 36; no emulator/ADB required).
+
+---
+
+## Final Acceptance Checklist (Owner Device — Nothing Phone 3a)
+- [ ] Identity & creator EN/Bangla/Banglish (`who are you`, `তুমি কে`, `ke baniyeche`)
+- [ ] `think deeply: organize my downloads` → collapsible card + Critic Pass + saved in Thought Log
+- [ ] `ki bhabo` / `chetona ache` → real thought log & honest non-sentience state
+- [ ] Curiosity save/recall after full app restart
+- [ ] Opt-in web search ON → real cited URLs + `ONLINE SOURCE` badge (BD network)
+- [ ] `open terminal` opens screen; `terminal ls` prints real sandbox listing
+- [ ] `post on facebook: ...` approval flow + Accessibility/Overlay toggle + STOP button
+- [ ] Male voice audition & verdict
+- [ ] Capability Updates v3 health check + SHA-256 pack export/import
+
+---
+
+## Roadmap
+- On-device verification pass of v2.0 acceptance checklist on Nothing Phone 3a.
+- Lane B optional vision/OCR module (ML Kit or mmproj via Android Photo Picker — zero broad media permissions).
+- Optional foreground floating STOP bubble service tied to live `GhostAccessibilityService` execution loop.
+- Exported Room JSON schema snapshots + automated CI migration checks.
+
+---
+*Version: **v2.0.0** · Date: 24 December 2026 · License: MIT / Apache 2.0*

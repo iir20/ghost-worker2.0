@@ -33,4 +33,5 @@
     <string name="empty_memory_hint">Indexed metadata, document intelligence, and execution logs stay strictly on-device.</string>
     <string name="model_missing_title">GGUF MODEL NOT MOUNTED</string>
     <string name="model_native_unavailable">NATIVE LIB (libghost_llama.so) NOT BUNDLED</string>
+    <string name="accessibility_service_description">Owner-enabled local app automation for GHOST//WORKER (Jarvis). Reads screen nodes strictly on-device, stops automatically on password/OTP/banking screens, and requires explicit owner approval before any Post or Send.</string>
 </resources>

@@ -35,8 +35,10 @@ import org.json.JSONObject
         ClipboardItemEntity::class,
         ThoughtLogEntity::class,
         StandingGoalEntity::class,
+        AutomationLogEntity::class,
+        AppPolicyEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class GhostDatabase : RoomDatabase() {
@@ -57,6 +59,7 @@ abstract class GhostDatabase : RoomDatabase() {
     abstract fun skillsPackDao(): SkillsPackDao
     abstract fun thoughtLogDao(): ThoughtLogDao
     abstract fun standingGoalDao(): StandingGoalDao
+    abstract fun automationDao(): AutomationDao
 
     suspend fun exportBackupJson(): String {
         val root = JSONObject()
@@ -450,6 +453,32 @@ abstract class GhostDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS automation_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        taskTitle TEXT NOT NULL,
+                        targetPackage TEXT NOT NULL,
+                        draftText TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        receiptSummary TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS app_automation_policies (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        packageName TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        allowed INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_app_automation_policies_packageName ON app_automation_policies(packageName)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: GhostDatabase? = null
 
@@ -460,7 +489,7 @@ abstract class GhostDatabase : RoomDatabase() {
                     GhostDatabase::class.java,
                     "ghost_worker_memory.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

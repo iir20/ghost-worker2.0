@@ -12,6 +12,7 @@ enum class ChatRouteType(val label: String) {
     ADD_SKILL("SKILL BUILDER"),
     INTROSPECTION("REFLECTION"),
     DEEP_THINK("DEEP THINK"),
+    APP_AUTOMATION("AUTOMATION"),
     CHAT("CHAT"),
     CLARIFY("CLARIFY"),
     HELP("HELP"),
@@ -153,13 +154,38 @@ object ChatRouter {
             )
         }
 
-        // 1b. Phase 6B — Explicit Deep Think command ("think deeply: ...", "bhalo kore bhabo: ...")
+        // 1b. Phase 1/6B — Explicit THINK / DEEP THINK commands ("think deeply: ...", "think: ...", "bhalo kore bhabo: ...")
         ThinkingSystem.isDeepThinkRequest(text)?.let { deepGoal ->
             return ChatRouteDecision(
                 type = ChatRouteType.DEEP_THINK,
                 language = lang,
                 reason = "deep_think",
                 plannerCommand = deepGoal,
+            )
+        }
+        ThinkingSystem.isMediumThinkRequest(text)?.let { thinkGoal ->
+            return ChatRouteDecision(
+                type = ChatRouteType.DEEP_THINK,
+                language = lang,
+                reason = "medium_think",
+                plannerCommand = thinkGoal,
+            )
+        }
+
+        // 1b2. Phase 3 — Approval-gated App Automation ("post on facebook: ...", "whatsapp draft to X: ...", "youtube search ...")
+        if (containsAny(lower, "open automation", "app automation", "automation screen")) {
+            return ChatRouteDecision(
+                type = ChatRouteType.APP_AUTOMATION,
+                language = lang,
+                reason = "open_automation",
+            )
+        }
+        AppAutomationEngine.matchAutomationRequest(text)?.let { autoPlan ->
+            return ChatRouteDecision(
+                type = ChatRouteType.APP_AUTOMATION,
+                language = lang,
+                reason = "automation:${autoPlan.targetApp.name.lowercase(Locale.US)}",
+                plannerCommand = text,
             )
         }
 

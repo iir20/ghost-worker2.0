@@ -955,6 +955,17 @@ class JarvisCoordinator(
                 )
             }
 
+            "open_terminal" -> {
+                buildMsg(
+                    title = "SANDBOX TERMINAL",
+                    body = "Opening the local sandbox terminal. Allow-listed commands: help, pwd, ls, cat, stat, search, hash, summarize, env, run-skill, test-skill, clear-scratch.",
+                    tool = "cap_actions:open_terminal|Open Terminal",
+                    truth = TruthLabel.VERIFIED,
+                    citation = "SandboxTerminalRunner (no root · approval-gated)",
+                    level = PermissionLevel.L0_READ,
+                )
+            }
+
             "terminal_command" -> {
                 val res = runTerminalCommand(route.arg, "")
                 buildMsg(

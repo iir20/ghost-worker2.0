@@ -370,9 +370,12 @@ object DeterministicRouter {
             if (q.isNotBlank()) return DeterministicRoute("search_files", q, matchedLanguage = lang)
         }
 
-        // 16. Explicit sandbox terminal prefix
-        if (lower.startsWith("sh ") || lower.startsWith("term ") || lower in setOf("ls", "pwd", "env")) {
-            val cmd = if (lower.startsWith("sh ") || lower.startsWith("term ")) {
+        // 16. Explicit sandbox terminal prefix ("open terminal", "terminal ls", "sh ls", "term pwd", bare "ls"/"pwd"/"env")
+        if (containsAny(lower, "open terminal", "show terminal", "launch terminal", "terminal kholo", "টার্মিনাল খোলো")) {
+            return DeterministicRoute("open_terminal", "", matchedLanguage = lang)
+        }
+        if (lower.startsWith("terminal ") || lower.startsWith("sh ") || lower.startsWith("term ") || lower in setOf("ls", "pwd", "env")) {
+            val cmd = if (lower.startsWith("terminal ") || lower.startsWith("sh ") || lower.startsWith("term ")) {
                 text.substringAfter(' ').trim()
             } else text
             return DeterministicRoute("terminal_command", cmd, matchedLanguage = lang)

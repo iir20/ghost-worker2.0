@@ -444,3 +444,24 @@ interface StandingGoalDao {
     @Query("DELETE FROM standing_goals WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface AutomationDao {
+    @Query("SELECT * FROM automation_logs ORDER BY timestamp DESC LIMIT 100")
+    fun observeLogs(): Flow<List<AutomationLogEntity>>
+
+    @Insert
+    suspend fun insertLog(log: AutomationLogEntity): Long
+
+    @Query("DELETE FROM automation_logs")
+    suspend fun clearLogs()
+
+    @Query("SELECT * FROM app_automation_policies ORDER BY displayName ASC")
+    fun observePolicies(): Flow<List<AppPolicyEntity>>
+
+    @Query("SELECT * FROM app_automation_policies")
+    suspend fun getPolicies(): List<AppPolicyEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPolicy(policy: AppPolicyEntity): Long
+}

@@ -37,6 +37,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Optional owner-enabled overlay permission strictly for floating STOP button during app automation -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application
         android:name=".GhostWorkerApplication"
         android:allowBackup="false"
@@ -58,6 +61,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Owner-enabled, strictly local AccessibilityService for Phase 3 app automation -->
+        <service
+            android:name=".core.jarvis.GhostAccessibilityService"
+            android:exported="true"
+            android:label="GHOST//WORKER Automation"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ghost_accessibility_service" />
+        </service>
     </application>
 
 </manifest>
